@@ -16,7 +16,7 @@ export function Modal({
   abierto: boolean;
   onCerrar: () => void;
   children: ReactNode;
-  ancho?: "sm" | "md" | "lg" | "xl";
+  ancho?: "sm" | "md" | "lg" | "xl" | "2xl";
   etiqueta: string;
   cerrable?: boolean;
 }) {
@@ -41,7 +41,7 @@ export function Modal({
   }, [abierto]);
 
   if (!abierto) return null;
-  const anchos = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-xl", xl: "max-w-3xl" };
+  const anchos = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-xl", xl: "max-w-3xl", "2xl": "max-w-6xl" };
   return createPortal(
     <dialog
       ref={ref}

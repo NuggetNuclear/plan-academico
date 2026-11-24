@@ -5,6 +5,7 @@ import {
   CheckCheck,
   ChevronDown,
   CircleSlash,
+  FileDown,
   FileUp,
   Lightbulb,
   Loader,
@@ -41,6 +42,7 @@ import { confirmar, pedirTexto, toast, useUI } from "../store/ui";
 import { colorTipo, etiquetaTipo, NotaChip } from "../ui/comun";
 import { CabeceraModal, Modal, OpcionMenu, PieModal, Popover } from "../ui/overlays";
 import { Boton, BotonIcono, Interruptor, Segmentado, Tarjeta, cx } from "../ui/primitives";
+import { ExportarMalla } from "./malla/ExportarMalla";
 
 type Filtro = "todos" | "disponible" | "aprobado" | "cursando" | "pendientes";
 
@@ -245,6 +247,7 @@ export function Malla() {
   const [verCritica, setVerCritica] = useState(false);
   const [menu, setMenu] = useState<{ ramo: Ramo; ancla: HTMLButtonElement } | null>(null);
   const [peticion, setPeticion] = useState<PeticionSemestre | null>(null);
+  const [exportando, setExportando] = useState(false);
   const anclaMenu = useRef<HTMLElement | null>(null);
 
   const apr = useMemo(() => aprobadosSet(ctx), [ctx]);
@@ -371,11 +374,16 @@ export function Malla() {
 
       <Tarjeta className="!p-0">
         <div className="space-y-4 p-5 sm:p-6">
-          <div>
-            <h2 className="text-[17px] font-bold tracking-tight">Tu malla</h2>
-            <p className="text-[13.5px] text-fg-2">
-              Toca un ramo para marcarlo como aprobado o cursando. <span className="hidden md:inline">Pasa el mouse sobre uno para ver qué necesita y qué te abre.</span>
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[17px] font-bold tracking-tight">Tu malla</h2>
+              <p className="text-[13.5px] text-fg-2">
+                Toca un ramo para marcarlo como aprobado o cursando. <span className="hidden md:inline">Pasa el mouse sobre uno para ver qué necesita y qué te abre.</span>
+              </p>
+            </div>
+            <Boton tamano="sm" icono={<FileDown className="size-4" />} onClick={() => setExportando(true)}>
+              Exportar PDF
+            </Boton>
           </div>
 
           {puedeTomar > 0 && (
@@ -569,6 +577,7 @@ export function Malla() {
         )}
       </Popover>
       <DialogoSemestre peticion={peticion} onCerrar={() => setPeticion(null)} />
+      {exportando && <ExportarMalla abierto onCerrar={() => setExportando(false)} />}
     </div>
   );
 }
