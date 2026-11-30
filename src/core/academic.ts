@@ -754,7 +754,84 @@ export function situacionSemestreUDP(ctx: Ctx): SituacionSemestreUDP {
   };
 }
 
-// ── Semestre en curso ──
+/** Semestre en curso ── */
+
+export interface RamoEnCurso {
+  ramo: Ramo;
+  entrada: Entrada | null;
+  calculo: CalculoRamo | null;
+  rendimiento: RendimientoRamo;
+  /** Va reprobando (< 4,0) o ya está perdido según las notas registradas este semestre. */
+  reprobando: boolean;
+  /** Veces que ya se reprobó este ramo en intentos cerrados. */
+  reprobacionesPrevias: number;
+}
+
+/** Cantidad de intentos cerrados reprobados por id de ramo de la malla (máximo uno por periodo). */
+export function reprobacionesPorRamo(ctx: Ctx): Record<string, number> {
+  const veces: Record<string, number> = {};
+  periodosOrdenados(ctx.st).forEach((p) => {
+    if (p.tipo === "convalidaciones") return;
+    const vistos = new Set<string>();
+    p.ramos.forEach((e) => {
+      if (vistos.has(e.id)) return;
+      const n = notaEntrada(ctx, e);
+      if (n === null) return;
+      vistos.add(e.id);
+      if (n < NOTA_APROB) veces[e.id] = (veces[e.id] ?? 0) + 1;
+    });
+  });
+  return veces;
+}
+
+/** Estado académico en vivo de cada ramo que estás cursando este semestre. */
+export function ramosEnCursoDetalle(ctx: Ctx): RamoEnCurso[] {
+  const apr = aprobadosSet(ctx);
+  const eximidos = idsInglesEximidos(ctx);
+  const actual = ctx.st.periodos.find((p) => esPeriodoActual(ctx.st, p));
+  const previas = reprobacionesPorRamo(ctx);
+  const out: RamoEnCurso[] = [];
+  for (const id of ctx.st.cursando) {
+    const ramo = ctx.cur.map[id];
+    if (!ramo || apr.has(id) || eximidos.has(id)) continue;
+    const entrada = actual?.ramos.find((e) => e.id === id && notaEntrada(ctx, e) === null) ?? actual?.ramos.find((e) => e.id === id) ?? null;
+    const calculo = entrada ? calcularRamo(entrada) : null;
+    const rendimiento: RendimientoRamo = calculo ? rendimientoRamo(calculo) : "sin-notas";
+    out.push({
+      ramo,
+      entrada,
+      calculo,
+      rendimiento,
+      reprobando: rendimiento === "reprobando" || rendimiento === "perdido",
+      reprobacionesPrevias: previas[id] ?? 0,
+    });
+  }
+  return out;
+}
+
+/** Ids de los ramos en curso que hoy van reprobando o ya están perdidos según Notas. */
+export function idsReprobandoCurso(ctx: Ctx): Set<string> {
+  return new Set(ramosEnCursoDetalle(ctx).filter((r) => r.reprobando).map((r) => r.ramo.id));
+}
+
+/** Ramos ya cerrados con nota reprobatoria en el semestre actual. */
+export function cerradosReprobadosActual(ctx: Ctx): { ramo: Ramo; nota: number }[] {
+  const apr = aprobadosSet(ctx);
+  const actual = ctx.st.periodos.find((p) => esPeriodoActual(ctx.st, p));
+  if (!actual) return [];
+  const vistos = new Set<string>();
+  const out: { ramo: Ramo; nota: number }[] = [];
+  actual.ramos.forEach((e) => {
+    if (vistos.has(e.id) || apr.has(e.id)) return;
+    const n = notaEntrada(ctx, e);
+    const ramo = ctx.cur.map[e.id];
+    if (n !== null && n < NOTA_APROB && ramo) {
+      vistos.add(e.id);
+      out.push({ ramo, nota: n });
+    }
+  });
+  return out;
+}
 
 /** El semestre terminó si todos sus ramos tienen nota final. */
 export function semestreListoParaAvanzar(ctx: Ctx): boolean {

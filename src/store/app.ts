@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { aprobadosSet, ramosSemestreActual, type Ctx } from "../core/academic";
+import { aprobadosSet, idsReprobandoCurso, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "../core/academic";
 import { construirCurriculum, type Curriculum } from "../core/curriculum";
 import type { Plan } from "../core/planner";
 import { estadoInicial, normalizarEstado, type PlannerState } from "../core/state";
@@ -158,6 +158,8 @@ export function firmaPlanificacion(ctx: Ctx): string {
   return JSON.stringify([
     [...aprobadosSet(ctx)].sort(),
     [...st.cursando].sort(),
+    [...idsReprobandoCurso(ctx)].sort(),
+    Object.entries(reprobacionesPorRamo(ctx)).sort(([a], [b]) => a.localeCompare(b)),
     ramosSemestreActual(ctx).map((r) => r.id).sort(),
     st.semestreActual,
     st.maxCreditos,

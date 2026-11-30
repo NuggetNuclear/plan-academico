@@ -5,6 +5,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import mallaJSON from "../../public/carreras/inf.json";
 import { construirCurriculum } from "../core/curriculum";
+import { auditarPlanGuardado, generarPlanes, guardarPlan, planDesdeGuardado } from "../core/planner";
 import { estadoInicial } from "../core/state";
 import type { MallaDef } from "../core/types";
 import { useApp } from "../store/app";
@@ -267,5 +268,74 @@ describe("accesibilidad de las vistas", () => {
     await act(async () => quitar.click());
     expect(useApp.getState().st.periodos[1].ramos[0].categorias[0].notas[0]).toEqual({ ...anterior, n: null });
     expect(cerrar).toHaveBeenCalledTimes(1);
+  });
+
+  it("simula el flujo completo de un estudiante reprobando dos ramos: aviso en Inicio, replanificación y escenario interactivo", async () => {
+    const { cur } = useApp.getState();
+    const st = estadoInicial();
+    st.prefs.wizardHecho = true;
+    st.prefs.checklistOculto = true;
+    st.semestreActual = 3;
+    cur!.ramos.filter((r) => r.semestre <= 2).forEach((r) => (st.marcas[r.id] = r.semestre));
+    st.cursando = cur!.ramos.filter((r) => r.semestre === 3).map((r) => r.id);
+    // Guardó su plan al empezar el semestre 3, antes de tener malas notas.
+    sincronizar({ cur: cur!, st });
+    st.planFijado = guardarPlan({ cur: cur!, st }, generarPlanes({ cur: cur!, st })[0]);
+
+    // Durante el semestre registra notas: va reprobando Cálculo III (3,1) y Estructura de Datos (2,8).
+    const s3 = st.periodos.find((p) => p.tipo === "regular" && p.numero === 3)!;
+    for (const e of s3.ramos) {
+      const nota = e.id === "CBM-1006" ? 3.1 : e.id === "CIT-2006" ? 2.8 : 5.0;
+      e.categorias = [{ nombre: "Solemnes", peso: 100, notas: [{ n: nota, f: 1 }, { n: null, f: 1 }] }];
+    }
+    sincronizar({ cur: cur!, st });
+    const estadoReal = structuredClone(st);
+    useApp.setState({ st, pilaDeshacer: [], planesEditados: null });
+
+    // 1. En Inicio recibe aviso de que va reprobando esos dos ramos y su plan guardado quedó desactualizado.
+    useUI.setState({ vista: "inicio" });
+    await act(async () => root.render(createElement(Shell)));
+    await auditar();
+    expect(document.body.textContent).toContain("replanificado con tus ramos en curso");
+    const irAReplanificar = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Ver replanificación"),
+    )!;
+    expect(irAReplanificar).toBeDefined();
+
+    // 2. Pasa a Plan de carrera: advierte que el plan guardado quedó obsoleto y ofrece ver la propuesta replanificada.
+    await act(async () => irAReplanificar.click());
+    await auditar();
+    expect(document.body.textContent).toContain("Tu plan guardado quedó desactualizado");
+    const verPropuesta = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Ver plan replanificado"),
+    )!;
+    await act(async () => verPropuesta.click());
+    await auditar();
+
+    expect(document.body.textContent).toContain("Hoy vas reprobando 2 ramos");
+    expect(document.body.textContent).toContain("Replanifica 2 ramos de este semestre");
+
+    // 3. Simula qué pasa si logra salvar Cálculo III sin modificar sus notas reales.
+    const grupoCalc3 = document.querySelector<HTMLElement>('[aria-label="Resultado proyectado de Cálculo III"]')!;
+    const btnApruebo = [...grupoCalc3.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Apruebo")!;
+    await act(async () => btnApruebo.click());
+    expect(document.body.textContent).toContain("Escenario: repruebas 1 ramo en curso");
+    expect(useApp.getState().st).toEqual(estadoReal);
+    await auditar();
+
+    // 4. Vuelve a sus notas reales y guarda el nuevo plan replanificado.
+    const btnRestaurar = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Según mis notas reales"),
+    )!;
+    await act(async () => btnRestaurar.click());
+    expect(document.body.textContent).toContain("Hoy vas reprobando 2 ramos");
+
+    const btnGuardar = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Guardar este plan"),
+    )!;
+    await act(async () => btnGuardar.click());
+    const nuevoGuardado = useApp.getState().st.planFijado!;
+    expect(auditarPlanGuardado({ cur: cur!, st: useApp.getState().st }, planDesdeGuardado({ cur: cur!, st: useApp.getState().st }, nuevoGuardado)).valido).toBe(true);
+    await auditar();
   });
 });

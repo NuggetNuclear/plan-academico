@@ -34,6 +34,7 @@ import {
   evaluacionesCausalC,
   evolucionPPA,
   idsInglesEximidos,
+  idsReprobandoCurso,
   incidentesUDP,
   listaNombres,
   nombreEntrada,
@@ -325,8 +326,9 @@ function Resumen() {
   const evo = useMemo(() => evolucionPPA(ctx), [ctx]);
   const { ppa } = calcularPPA(ctx);
   const actual = ppaConEnCurso(ctx);
-  const { planes, guardado } = usePlanes();
-  const restante = semestresRestantes(planes, guardado);
+  const { planes, guardado, auditoriaGuardado } = usePlanes();
+  const restante = semestresRestantes(planes, guardado, auditoriaGuardado);
+  const reprobandoHoy = useMemo(() => idsReprobandoCurso(ctx), [ctx]);
   const pct = cred.total > 0 ? Math.round((cred.avance / cred.total) * 100) : 0;
   const reales = evo.filter((p) => p.numero > 0);
   const delta = reales.length >= 2 ? reales.at(-1)!.acumulado - reales.at(-2)!.acumulado : null;
@@ -378,7 +380,10 @@ function Resumen() {
         detalle={
           restante.ultimo !== null ? (
             <>
-              Egreso estimado: <strong className="font-semibold text-fg-2">{fechaEgreso(ctx.st.semestreActual, restante.ultimo, ctx.st.congelaciones)}</strong>, según tu plan {restante.fuente === "guardado" ? "guardado" : "recomendado"}.
+              Egreso estimado: <strong className="font-semibold text-fg-2">{fechaEgreso(ctx.st.semestreActual, restante.ultimo, ctx.st.congelaciones)}</strong>,{" "}
+              {restante.fuente === "replanificado"
+                ? "replanificado con tus ramos en curso (tu plan guardado quedó desactualizado)."
+                : `según tu plan ${restante.fuente === "guardado" ? "guardado" : "recomendado"}${reprobandoHoy.size > 0 && restante.fuente === "recomendado" ? ` (replanifica ${plural(reprobandoHoy.size, "ramo")})` : ""}.`}
             </>
           ) : (
             <>No te quedan ramos por planificar.</>
@@ -778,8 +783,26 @@ function ProximasEvaluaciones() {
 
 function AvisosParaTi() {
   const ctx = useCtx();
+  const irA = useUI((s) => s.irA);
   const apr = aprobadosSet(ctx);
+  const reprobandoCurso = idsReprobandoCurso(ctx);
   const avisos: { icono: React.ReactNode; tono: "info" | "warn" | "ok"; texto: React.ReactNode }[] = [];
+  if (reprobandoCurso.size > 0) {
+    avisos.push({
+      icono: <TriangleAlert />,
+      tono: "warn",
+      texto: (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Hoy vas reprobando <strong>{listaNombres(ctx, [...reprobandoCurso])}</strong>: tu plan de carrera ya reprograma {reprobandoCurso.size === 1 ? "este ramo" : "estos ramos"} y te muestra cuál priorizar.
+          </span>
+          <button type="button" onClick={() => irA("planificacion")} className="font-bold text-accent hover:underline">
+            Ver replanificación →
+          </button>
+        </div>
+      ),
+    });
+  }
   ctx.cur.ramos
     .filter((r) => r.reglaPractica && estadoRamo(ctx, r.id, apr) === "disponible")
     .forEach((r) => {

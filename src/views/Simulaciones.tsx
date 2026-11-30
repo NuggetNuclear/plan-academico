@@ -1,6 +1,6 @@
 import { FlaskConical, Gauge, NotebookPen, Target } from "lucide-react";
 import { create } from "zustand";
-import { calcularPPA, resumenCreditos } from "../core/academic";
+import { calcularPPA, idsReprobandoCurso, ppaConEnCurso, resumenCreditos } from "../core/academic";
 import { NOTA_APROB, fmtNota } from "../core/format";
 import { useApp, useCtx } from "../store/app";
 import { CampoNumero } from "../ui/CampoNumero";
@@ -29,6 +29,9 @@ function SimuladorPPA() {
   const nota = useBorrador((s) => s.nota);
   const setNota = (n: number) => useBorrador.setState({ nota: n });
   const { ppa, creditos } = calcularPPA(ctx);
+  const enVivo = ppaConEnCurso(ctx);
+  const reprobandoIds = idsReprobandoCurso(ctx);
+  const creditosReprobando = [...reprobandoIds].reduce((s, id) => s + (ctx.cur.map[id]?.creditos ?? 0), 0);
   const cred = resumenCreditos(ctx);
   const enCurso = cred.cursando;
   const suma = ppa !== null ? ppa * creditos : 0;
@@ -36,8 +39,8 @@ function SimuladorPPA() {
   const simulado = total > 0 && enCurso > 0 ? (suma + nota * enCurso) / total : ppa;
   const necesaria4 = enCurso > 0 ? (NOTA_APROB * total - suma) / enCurso : null;
   const meta = ctx.st.prefs.metaPPA;
-  // Créditos que faltan por cursar hasta titularte (pendientes + en curso).
-  const porCursar = Math.max(0, cred.total - cred.avance);
+  // Créditos que faltan por cursar hasta titularte (pendientes + en curso + los que debas repetir si repruebas ahora).
+  const porCursar = Math.max(0, cred.total - cred.avance) + creditosReprobando;
   const necesariaMeta = meta !== null && porCursar > 0 ? ((meta - 0.0005) * (creditos + porCursar) - suma) / porCursar : null;
 
   return (
@@ -51,6 +54,11 @@ function SimuladorPPA() {
             Si cierras el semestre con <strong className="text-accent tabular">{fmtNota(nota)}</strong> en tus {enCurso} créditos en curso, tu PPA queda en{" "}
             <strong className={cx("tabular", simulado !== null && simulado < NOTA_APROB ? "text-danger" : "text-fg")}>{fmtNota(simulado, 3)}</strong>
           </p>
+          {enVivo.ramos > 0 && enVivo.ppa !== null && (
+            <p className="mt-1 text-[12px] text-fg-2">
+              Con los promedios parciales que hoy llevas en Notas, quedaría en <strong className="tabular">{fmtNota(enVivo.ppa, 3)}</strong>.
+            </p>
+          )}
           <input
             type="range"
             className="rango mt-3 w-full"

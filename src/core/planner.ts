@@ -1,5 +1,6 @@
-import { aprobadosSet, ramosSemestreActual, type Ctx } from "./academic";
+import { aprobadosSet, idsReprobandoCurso, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
 import { cumpleRequisitos, evaluarReglaPractica, profundidades, type Curriculum } from "./curriculum";
+import { nombreRamo } from "./academic";
 import type { PlanGuardado, TipoSemestrePlan } from "./state";
 import type { Ramo } from "./types";
 
@@ -29,9 +30,44 @@ export interface Plan {
   intercambios: Intercambio[];
 }
 
+export interface AuditoriaPlanGuardado {
+  valido: boolean;
+  semestreDesactualizado: boolean;
+  /** Ramos pendientes (incluidos los que hoy vas reprobando) que no aparecen en el plan guardado. */
+  faltantes: string[];
+  /** Ramos programados en el plan guardado cuyos requisitos ya no se cumplen a tiempo. */
+  bloqueados: { id: string; semestre: number; faltan: string[] }[];
+  /** Ramos que siguen en semestres futuros del plan guardado pero ya están aprobados. */
+  yaAprobados: string[];
+}
+
+export interface ImpactoRamoCurso {
+  id: string;
+  /** Ramos pendientes que exigen directamente este ramo (o por regla de práctica). */
+  bloqueaDirectos: string[];
+  /** Cantidad total de ramos pendientes que dependen directa o indirectamente de este ramo. */
+  pesoCadena: number;
+  /** Si este ramo se proyecta reprobado: cuántos semestres ahorras si logras salvar solo este ramo. */
+  semestresQueAhorraSalvarlo: number;
+  /** Si este ramo se proyecta aprobado: cuántos semestres suma a tu carrera llegar a reprobarlo. */
+  semestresQueSumaReprobarlo: number;
+}
+
+export interface ResumenImpactoCurso {
+  ultimoTodoAprobado: number | null;
+  semestresTodoAprobado: number;
+  ultimoActual: number | null;
+  semestresActual: number;
+  /** Semestres extra respecto a aprobar todo lo que cursas hoy (0 = tu malla absorbe la reprobación). */
+  atrasoSemestres: number;
+  /** Prácticas en curso que también caen reprobadas por reprobar su ramo adeudado en paralelo. */
+  practicasArrastradas: { practica: string; por: string[] }[];
+  porRamo: Record<string, ImpactoRamoCurso>;
+}
+
 type Estrategia = "semestre" | "desbloqueo" | "equilibrado";
 type Flex = "flex_last" | "flex_first" | "ingles_first";
-type Curva = "pareja" | "creciente" | "decreciente";
+type Curva = "pareja" | "equilibrada" | "creciente" | "decreciente" | "recuperacion";
 
 const esFlexible = (r: Ramo) => r.tipo === "CFG" || r.tipo === "TIN";
 const esIngles = (cur: Curriculum, r: Ramo) => (cur.malla.nivelesIngles ?? []).includes(r.id);
@@ -50,40 +86,100 @@ export function maxCreditos(ctx: Ctx): number {
   return Math.min(ctx.st.maxCreditos ?? ctx.cur.maxCreditosSemestre, ctx.cur.maxCreditosSemestre);
 }
 
+// ── Ramos en curso y su efecto en la planificación ──
+
+/**
+ * Prácticas que estás cursando ahora y que caerían reprobadas porque su ramo adeudado
+ * en paralelo está entre los reprobados del semestre actual.
+ */
+export function practicasArrastradasCurso(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): { practica: string; por: string[] }[] {
+  const apr = aprobadosSet(ctx);
+  const base = reprobadosOverride ?? idsReprobandoCurso(ctx);
+  const cursandoSet = new Set(ctx.st.cursando);
+  const reprobados = new Set([...base].filter((id) => cursandoSet.has(id) && !apr.has(id)));
+  const out: { practica: string; por: string[] }[] = [];
+  for (const id of ctx.st.cursando) {
+    if (apr.has(id) || reprobados.has(id)) continue;
+    const r = ctx.cur.map[id];
+    if (!r?.reglaPractica) continue;
+    const por = r.reqPractica.filter((reqId) => !apr.has(reqId) && reprobados.has(reqId));
+    if (por.length > 0) out.push({ practica: id, por });
+  }
+  return out;
+}
+
+/** Conjunto efectivo de ramos en curso que no se darán por aprobados al cerrar este semestre. */
+export function reprobadosEfectivosCurso(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Set<string> {
+  const apr = aprobadosSet(ctx);
+  const base = reprobadosOverride ?? idsReprobandoCurso(ctx);
+  const cursandoSet = new Set(ctx.st.cursando);
+  const out = new Set([...base].filter((id) => cursandoSet.has(id) && !apr.has(id)));
+  practicasArrastradasCurso(ctx, out).forEach(({ practica }) => out.add(practica));
+  return out;
+}
+
+/** Ramos en curso que sí cuentan como completados para desbloquear el próximo semestre. */
+export function cursandoQueAprueban(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Set<string> {
+  const apr = aprobadosSet(ctx);
+  const rep = reprobadosEfectivosCurso(ctx, reprobadosOverride);
+  return new Set(ctx.st.cursando.filter((id) => !apr.has(id) && !rep.has(id)));
+}
+
+/** Cantidad de reprobaciones acumuladas que tendrá cada ramo al terminar el semestre actual. */
+export function intentosFallidosProyectados(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Record<string, number> {
+  const previas = reprobacionesPorRamo(ctx);
+  const rep = reprobadosEfectivosCurso(ctx, reprobadosOverride);
+  const out: Record<string, number> = { ...previas };
+  rep.forEach((id) => {
+    out[id] = (out[id] ?? 0) + 1;
+  });
+  return out;
+}
+
 /** Lo que se cursa en paralelo: una práctica arrastra el ramo adeudado. */
 function ramosEnParalelo(ramo: Ramo, completados: Set<string>): string[] {
   return ramo.reglaPractica ? evaluarReglaPractica(ramo, completados).deuda : [];
 }
 
-export function idsPendientes(ctx: Ctx): Set<string> {
+export function idsPendientes(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Set<string> {
   const apr = aprobadosSet(ctx);
-  const cursando = new Set(ctx.st.cursando);
+  const apruebanAhora = cursandoQueAprueban(ctx, reprobadosOverride);
   return new Set(
     ctx.cur.ramos
-      .filter((r) => !apr.has(r.id) && !cursando.has(r.id))
+      .filter((r) => !apr.has(r.id) && !apruebanAhora.has(r.id))
       .map((r) => r.id),
   );
 }
 
 /**
- * Arma un plan semestre a semestre (algoritmo voraz con ramos críticos primero).
+ * Arma un plan semestre a semestre (algoritmo voraz con ramos críticos y repeticiones primero).
  * El objetivo es el mínimo de semestres posible: el mayor entre lo que exigen
  * los créditos, el tope de ramos y la cadena de prerrequisitos más larga.
  */
-function generarPlan(ctx: Ctx, maxCred: number, maxRamos: number, estrategia: Estrategia, flex: Flex, curva: Curva = "pareja"): SemestrePlan[] {
+function generarPlan(
+  ctx: Ctx,
+  maxCred: number,
+  maxRamos: number,
+  estrategia: Estrategia,
+  flex: Flex,
+  curva: Curva = "pareja",
+  reprobadosOverride?: ReadonlySet<string>,
+): SemestrePlan[] {
   const { cur, st } = ctx;
   const map = cur.map;
   const semestres: SemestrePlan[] = [];
   let numSem = st.semestreActual + 1;
   const modo = st.modoPractica;
-  const pendientes = idsPendientes(ctx);
+  const pendientes = idsPendientes(ctx, reprobadosOverride);
+  const fallos = intentosFallidosProyectados(ctx, reprobadosOverride);
+  const repCurso = reprobadosEfectivosCurso(ctx, reprobadosOverride);
 
   const actuales = ramosSemestreActual(ctx);
   if (actuales.length > 0) semestres.push({ numero: st.semestreActual, ramos: actuales, creditos: creditosCarga(ctx, actuales), tipo: "cursando" });
   // Si aún no inscribes ramos este semestre, el plan parte desde el semestre actual.
   else numSem = st.semestreActual;
 
-  const completados = new Set([...aprobadosSet(ctx), ...st.cursando]);
+  const completados = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
 
   if (modo === "quitar") {
     [...pendientes].forEach((id) => {
@@ -130,14 +226,25 @@ function generarPlan(ctx: Ctx, maxCred: number, maxRamos: number, estrategia: Es
     if ([...pendientes].every((id) => practicasVerano.has(id))) break;
     iter++;
     const restantes = Math.max(1, objetivo - creados);
-    let objetivoCred = maxCred;
-    if (curva !== "pareja" && objetivo > 1) {
+    const esPrimerSemestreRecuperacion = curva === "recuperacion" && creados === 0;
+    const topeRamosSem = esPrimerSemestreRecuperacion ? Math.max(2, maxRamos - 1) : maxRamos;
+    const topeCredDuro = esPrimerSemestreRecuperacion ? Math.max(15, Math.min(maxCred, Math.max(24, maxCred - 10))) : maxCred;
+
+    let objetivoCred = topeCredDuro;
+    if (esPrimerSemestreRecuperacion) {
+      objetivoCred = topeCredDuro;
+    } else if (curva === "equilibrada" || curva === "recuperacion") {
+      // Busca repartir de forma pareja (+3 cr de holgura para no cortar ramos de 6-7 cr).
+      objetivoCred = Math.min(topeCredDuro, Math.max(12, Math.ceil((credPend / restantes + 3) / 5) * 5));
+    } else if (curva !== "pareja" && objetivo > 1) {
       const avance = creados / (objetivo - 1);
       const factor = curva === "creciente" ? 0.65 + 0.35 * avance : 1 - 0.35 * avance;
-      objetivoCred = Math.min(maxCred, Math.round((objetivoCred * factor) / 5) * 5);
+      objetivoCred = Math.min(topeCredDuro, Math.round((objetivoCred * factor) / 5) * 5);
     }
-    // Piso: aliviar la carga nunca puede sumar un semestre que no era necesario.
-    objetivoCred = Math.max(objetivoCred, Math.min(maxCred, Math.ceil(credPend / restantes / 5) * 5));
+    if (!esPrimerSemestreRecuperacion) {
+      // Piso: aliviar la carga nunca puede sumar un semestre que no era necesario.
+      objetivoCred = Math.max(objetivoCred, Math.min(topeCredDuro, Math.ceil(credPend / restantes / 5) * 5));
+    }
 
     const disponibles: Ramo[] = [];
     pendientes.forEach((id) => {
@@ -159,11 +266,24 @@ function generarPlan(ctx: Ctx, maxCred: number, maxRamos: number, estrategia: Es
     }
 
     const esCritico = (r: Ramo) => prioridadDeuda.has(r.id) || (profundidad[r.id] || 1) >= restantes;
+    const esRepeticion = (r: Ramo) => (fallos[r.id] ?? 0) > 0 || repCurso.has(r.id);
     const criticos = disponibles.filter(esCritico);
-    const resto = disponibles.filter((r) => !esCritico(r));
+    const repetidos = disponibles.filter((r) => !esCritico(r) && esRepeticion(r));
+    const resto = disponibles.filter((r) => !esCritico(r) && !esRepeticion(r));
     criticos.sort(
       (a, b) =>
-        (prioridadDeuda.has(b.id) ? 1 : 0) - (prioridadDeuda.has(a.id) ? 1 : 0) || (profundidad[b.id] || 0) - (profundidad[a.id] || 0),
+        (prioridadDeuda.has(b.id) ? 1 : 0) - (prioridadDeuda.has(a.id) ? 1 : 0) ||
+        (fallos[b.id] ?? 0) - (fallos[a.id] ?? 0) ||
+        (profundidad[b.id] || 0) - (profundidad[a.id] || 0) ||
+        (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0),
+    );
+    repetidos.sort(
+      (a, b) =>
+        (fallos[b.id] ?? 0) - (fallos[a.id] ?? 0) ||
+        (repCurso.has(b.id) ? 1 : 0) - (repCurso.has(a.id) ? 1 : 0) ||
+        (profundidad[b.id] || 0) - (profundidad[a.id] || 0) ||
+        (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0) ||
+        a.semestre - b.semestre,
     );
     ordenarPorEstrategia(cur, resto, estrategia, flex);
 
@@ -191,7 +311,7 @@ function generarPlan(ctx: Ctx, maxCred: number, maxRamos: number, estrategia: Es
       const bloque = bloqueConParalelos(ramo);
       if (!bloque) return false;
       const nuevos = bloque.filter((c) => !idsSem.has(c.id));
-      if (conCarga(semRamos) + conCarga(nuevos) > maxRamos) return false;
+      if (conCarga(semRamos) + conCarga(nuevos) > topeRamosSem) return false;
       const cr = creditosCarga(ctx, nuevos);
       if (credSem + cr > limite) return false;
       nuevos.forEach((c) => {
@@ -202,10 +322,17 @@ function generarPlan(ctx: Ctx, maxCred: number, maxRamos: number, estrategia: Es
       return true;
     };
 
-    const lleno = (r: Ramo) => conCarga(semRamos) >= maxRamos && creditosCarga(ctx, [r]) > 0;
-    for (const r of criticos) if (!lleno(r)) intentarAgregar(r, maxCred);
+    const lleno = (r: Ramo) => conCarga(semRamos) >= topeRamosSem && creditosCarga(ctx, [r]) > 0;
+    if (esPrimerSemestreRecuperacion) {
+      // En recuperación segura, primero aseguramos las repeticiones urgentes y luego los críticos que quepan.
+      for (const r of repetidos) if (!lleno(r)) intentarAgregar(r, topeCredDuro);
+      for (const r of criticos) if (!lleno(r)) intentarAgregar(r, topeCredDuro);
+    } else {
+      for (const r of criticos) if (!lleno(r)) intentarAgregar(r, topeCredDuro);
+      for (const r of repetidos) if (!lleno(r)) intentarAgregar(r, objetivoCred);
+    }
     for (const r of resto) if (!lleno(r)) intentarAgregar(r, objetivoCred);
-    if (semRamos.length === 0) for (const r of [...criticos, ...resto]) if (intentarAgregar(r, maxCred)) break;
+    if (semRamos.length === 0) for (const r of [...criticos, ...repetidos, ...resto]) if (intentarAgregar(r, maxCred)) break;
     if (semRamos.length === 0) {
       numSem++;
       continue;
@@ -257,51 +384,80 @@ function ordenarPorEstrategia(cur: Curriculum, lista: Ramo[], est: Estrategia, f
   });
 }
 
-const CONFIGS: { est: Estrategia; flex: Flex; curva: Curva; menosRamos?: boolean; etiqueta: string; descripcion: string }[] = [
+interface ConfigPlan {
+  est: Estrategia;
+  flex: Flex;
+  curva: Curva;
+  menosRamos?: boolean;
+  soloConRepeticion?: boolean;
+  permiteUnSemestreMas?: boolean;
+  etiqueta: string;
+  descripcion: string;
+}
+
+const CONFIGS: ConfigPlan[] = [
+  { est: "desbloqueo", flex: "flex_last", curva: "equilibrada", etiqueta: "Carga equilibrada", descripcion: "Reparte los créditos de forma pareja y abre antes los ramos de los que dependen más cursos." },
   { est: "semestre", flex: "flex_last", curva: "pareja", etiqueta: "Sigue el orden de la malla", descripcion: "Toma los ramos en el orden oficial, llenando cada semestre." },
-  { est: "desbloqueo", flex: "flex_last", curva: "pareja", etiqueta: "Prioriza desbloquear ramos", descripcion: "Primero los ramos de los que dependen más cursos." },
+  { est: "desbloqueo", flex: "flex_last", curva: "pareja", etiqueta: "Prioriza desbloquear ramos", descripcion: "Adelanta al máximo los ramos que desbloquean otros cursos." },
   { est: "semestre", flex: "flex_first", curva: "creciente", etiqueta: "Empieza liviano", descripcion: "Carga menor al principio y mayor al final." },
   { est: "equilibrado", flex: "flex_last", curva: "decreciente", etiqueta: "Empieza fuerte", descripcion: "Carga mayor al principio para terminar más relajado." },
   { est: "semestre", flex: "ingles_first", curva: "pareja", etiqueta: "Adelanta inglés", descripcion: "Los niveles de inglés van lo antes posible." },
-  { est: "desbloqueo", flex: "flex_last", curva: "pareja", menosRamos: true, etiqueta: "Menos ramos por semestre", descripcion: "Un ramo menos por semestre cuando es posible." },
+  { est: "desbloqueo", flex: "flex_last", curva: "recuperacion", soloConRepeticion: true, permiteUnSemestreMas: true, etiqueta: "Recuperación segura", descripcion: "Baja la carga del próximo semestre para asegurar los ramos que estás repitiendo." },
+  { est: "desbloqueo", flex: "flex_last", curva: "equilibrada", menosRamos: true, permiteUnSemestreMas: true, etiqueta: "Menos ramos por semestre", descripcion: "Un ramo menos por semestre para llevar un ritmo más holgado." },
 ];
 
-function resumirPlan(ctx: Ctx, plan: Omit<Plan, "semestresRestantes" | "creditosPorSemestre" | "creditosMaximos" | "intercambios">, conIntercambios = true): Plan {
+function resumirPlan(
+  ctx: Ctx,
+  plan: Omit<Plan, "semestresRestantes" | "creditosPorSemestre" | "creditosMaximos" | "intercambios">,
+  conIntercambios = true,
+  reprobadosOverride?: ReadonlySet<string>,
+): Plan {
   const semestres = plan.semestres.filter((s) => s.ramos.length > 0);
   semestres.forEach((s) => {
     s.creditos = s.tipo === "verano" ? s.ramos.reduce((t, r) => t + r.creditos, 0) : creditosCarga(ctx, s.ramos);
   });
   const futuros = semestres.filter((s) => s.tipo === "futuro");
   const tot = futuros.reduce((t, s) => t + s.creditos, 0);
-  const completo = {
+  const completo: Plan = {
     ...plan,
     semestres,
     semestresRestantes: futuros.length,
     creditosPorSemestre: futuros.length ? Math.round(tot / futuros.length) : 0,
     creditosMaximos: futuros.reduce((m, s) => Math.max(m, s.creditos), 0),
-    intercambios: [] as Intercambio[],
+    intercambios: [],
   };
-  if (conIntercambios) completo.intercambios = calcularIntercambios(ctx, completo);
+  if (conIntercambios) completo.intercambios = calcularIntercambios(ctx, completo, reprobadosOverride);
   return completo;
 }
 
-/** Varias estrategias; se quedan solo las que terminan en el mínimo de semestres y no se repiten. */
-export function generarPlanes(ctx: Ctx): Plan[] {
-  const pendientes = idsPendientes(ctx);
+/**
+ * Varias estrategias: el plan sugerido siempre termina en el mínimo de semestres y menor varianza;
+ * además incluye opciones de recuperación o menor carga aunque sumen 1 semestre si alivian de verdad.
+ */
+export function generarPlanes(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Plan[] {
+  const pendientes = idsPendientes(ctx, reprobadosOverride);
   if (pendientes.size === 0) return [];
   const mc = maxCreditos(ctx);
   const creditos = [...pendientes].map((id) => ctx.cur.map[id]?.creditos ?? 0).filter((c) => c > 0);
   const tipico = creditos.length ? Math.min(...creditos) : 10;
   const mrMax = Math.max(3, Math.floor(mc / tipico));
+  const fallos = intentosFallidosProyectados(ctx, reprobadosOverride);
+  const hayRepeticiones = [...pendientes].some((id) => (fallos[id] ?? 0) > 0);
 
-  const planes = CONFIGS.map((cfg) => {
+  const candidatos = CONFIGS.filter((cfg) => !cfg.soloConRepeticion || hayRepeticiones).map((cfg) => {
     const mr = cfg.menosRamos ? Math.max(3, mrMax - 1) : mrMax;
-    return resumirPlan(ctx, {
-      etiqueta: cfg.etiqueta,
-      descripcion: cfg.descripcion,
-      maxRamos: mr,
-      semestres: generarPlan(ctx, mc, mr, cfg.est, cfg.flex, cfg.curva),
-    }, false);
+    const plan = resumirPlan(
+      ctx,
+      {
+        etiqueta: cfg.etiqueta,
+        descripcion: cfg.descripcion,
+        maxRamos: mr,
+        semestres: generarPlan(ctx, mc, mr, cfg.est, cfg.flex, cfg.curva, reprobadosOverride),
+      },
+      false,
+      reprobadosOverride,
+    );
+    return { cfg, plan };
   });
 
   const varianza = (p: Plan) => {
@@ -311,14 +467,34 @@ export function generarPlanes(ctx: Ctx): Plan[] {
     return f.reduce((s, x) => s + (x.creditos - avg) ** 2, 0) / f.length;
   };
   const overflow = (p: Plan) => (p.semestres.some((s) => s.tipo === "overflow") ? 1 : 0);
-  planes.sort((a, b) => overflow(a) - overflow(b) || a.semestresRestantes - b.semestresRestantes || varianza(a) - varianza(b));
-  const mejor = planes[0].semestresRestantes;
+  candidatos.sort((a, b) => overflow(a.plan) - overflow(b.plan) || a.plan.semestresRestantes - b.plan.semestresRestantes || varianza(a.plan) - varianza(b.plan));
+
+  const mejorOverflow = overflow(candidatos[0].plan);
+  const mejor = candidatos[0].plan.semestresRestantes;
   const unicos: Plan[] = [];
-  planes
-    .filter((p) => p.semestresRestantes === mejor && overflow(p) === overflow(planes[0]))
-    .forEach((p) => !unicos.some((u) => planesEquivalentes(u, p)) && unicos.push(p));
+  candidatos
+    .filter(({ plan }) => overflow(plan) === mejorOverflow && plan.semestresRestantes === mejor)
+    .forEach(({ plan }) => !unicos.some((u) => planesEquivalentes(u, plan)) && unicos.push(plan));
+
+  // Si una opción de menor carga suma solo 1 semestre pero alivia de verdad el próximo semestre o el tope, ofrécela al final.
+  const credProximo = (p: Plan) => p.semestres.find((s) => s.tipo === "futuro")?.creditos ?? 0;
+  const minProximoOptimo = Math.min(...unicos.map(credProximo));
+  const minMaxOptimo = Math.min(...unicos.map((p) => p.creditosMaximos));
+  candidatos
+    .filter(
+      ({ cfg, plan }) =>
+        cfg.permiteUnSemestreMas &&
+        overflow(plan) === mejorOverflow &&
+        plan.semestresRestantes === mejor + 1 &&
+        (credProximo(plan) <= minProximoOptimo - 5 || plan.creditosMaximos <= minMaxOptimo - 5),
+    )
+    .forEach(({ plan }) => {
+      const etiquetado = { ...plan, etiqueta: `${plan.etiqueta} (+1 semestre)` };
+      if (!unicos.some((u) => planesEquivalentes(u, etiquetado))) unicos.push(etiquetado);
+    });
+
   // Los intercambios son lo más caro: solo hacen falta en los planes que se muestran.
-  return unicos.map((p) => ({ ...p, intercambios: calcularIntercambios(ctx, p) }));
+  return unicos.map((p) => ({ ...p, intercambios: calcularIntercambios(ctx, p, reprobadosOverride) }));
 }
 
 /** Equivalentes si casi todos los ramos caen en el mismo semestre (≤2 ramos u 8% de diferencia). */
@@ -336,19 +512,76 @@ function planesEquivalentes(a: Plan, b: Plan): boolean {
   return distintos <= Math.max(2, Math.round(ids.length * 0.08));
 }
 
+// ── Análisis de impacto de los ramos en curso ──
+
+export function analizarImpactoCurso(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): ResumenImpactoCurso {
+  const repActivos = reprobadosEfectivosCurso(ctx, reprobadosOverride);
+  const arrastradas = practicasArrastradasCurso(ctx, reprobadosOverride);
+  const planesTodoOk = generarPlanes(ctx, new Set());
+  const planesActual = generarPlanes(ctx, repActivos);
+
+  const resumenDe = (p: Plan | undefined) => {
+    if (!p) return { n: 0, ultimo: null as number | null };
+    const fut = p.semestres.filter((s) => s.tipo === "futuro" || s.tipo === "overflow");
+    return { n: fut.length, ultimo: fut.at(-1)?.numero ?? null };
+  };
+  const ok = resumenDe(planesTodoOk[0]);
+  const act = resumenDe(planesActual[0]);
+  const pendientesActual = idsPendientes(ctx, repActivos);
+  const pendientesTodoOk = idsPendientes(ctx, new Set());
+
+  const porRamo: Record<string, ImpactoRamoCurso> = {};
+  for (const id of ctx.st.cursando) {
+    if (!ctx.cur.map[id]) continue;
+    const basePend = repActivos.has(id) ? pendientesActual : pendientesTodoOk;
+    const bloqueaDirectos = (ctx.cur.desbloquea[id] ?? []).filter(
+      (h) => basePend.has(h) && !(ctx.st.modoPractica === "quitar" && ctx.cur.map[h]?.reglaPractica),
+    );
+    let semestresQueAhorraSalvarlo = 0;
+    let semestresQueSumaReprobarlo = 0;
+    if (repActivos.has(id)) {
+      const sinEste = new Set([...(reprobadosOverride ?? idsReprobandoCurso(ctx))].filter((x) => x !== id));
+      const salvando = resumenDe(generarPlanes(ctx, sinEste)[0]);
+      semestresQueAhorraSalvarlo = Math.max(0, act.n - salvando.n);
+    } else {
+      const conEste = new Set([...(reprobadosOverride ?? idsReprobandoCurso(ctx)), id]);
+      const reprobando = resumenDe(generarPlanes(ctx, conEste)[0]);
+      semestresQueSumaReprobarlo = Math.max(0, reprobando.n - act.n);
+    }
+    porRamo[id] = {
+      id,
+      bloqueaDirectos,
+      pesoCadena: ctx.cur.peso[id] ?? 0,
+      semestresQueAhorraSalvarlo,
+      semestresQueSumaReprobarlo,
+    };
+  }
+
+  return {
+    ultimoTodoAprobado: ok.ultimo,
+    semestresTodoAprobado: ok.n,
+    ultimoActual: act.ultimo,
+    semestresActual: act.n,
+    atrasoSemestres: Math.max(0, act.n - ok.n),
+    practicasArrastradas: arrastradas,
+    porRamo,
+  };
+}
+
 // ── Validaciones al editar un plan ──
 
-const ordenSem = (s: SemestrePlan) => s.numero + (s.tipo === "verano" ? 0.5 : 0);
+const ordenSem = (s: SemestrePlan) =>
+  s.tipo === "cursando" ? s.numero - 0.5 : s.tipo === "overflow" ? Infinity : s.numero + (s.tipo === "verano" ? 0.5 : 0);
 
-function baseCompletados(ctx: Ctx): Set<string> {
-  const base = new Set([...aprobadosSet(ctx), ...ctx.st.cursando]);
+function baseCompletados(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Set<string> {
+  const base = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
   if (ctx.st.modoPractica === "quitar") ctx.cur.ramos.forEach((r) => r.reglaPractica && base.add(r.id));
   return base;
 }
 
 /** Cada práctica sigue cumpliendo su regla después de mover o intercambiar ramos. */
-function planRespetaPracticas(ctx: Ctx, semestres: SemestrePlan[]): boolean {
-  const antes = baseCompletados(ctx);
+function planRespetaPracticas(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverride?: ReadonlySet<string>): boolean {
+  const antes = baseCompletados(ctx, reprobadosOverride);
   const periodos = semestres.filter((s) => s.tipo === "futuro" || s.tipo === "verano").sort((a, b) => ordenSem(a) - ordenSem(b));
   for (let i = 0; i < periodos.length;) {
     const inicio = i;
@@ -369,42 +602,150 @@ function planRespetaPracticas(ctx: Ctx, semestres: SemestrePlan[]): boolean {
   return true;
 }
 
-export function puedeMoverRamo(ctx: Ctx, plan: Plan, ramoId: string, origen: number, destino: number): boolean {
-  if (origen === destino) return false;
+/** Valida créditos, prerrequisitos y reglas de práctica en todos los semestres futuros de un plan. */
+function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverride?: ReadonlySet<string>): boolean {
+  const mc = maxCreditos(ctx);
+  for (const s of semestres) {
+    if (s.tipo === "futuro" && creditosCarga(ctx, s.ramos) > mc) return false;
+  }
+  const antes = baseCompletados(ctx, reprobadosOverride);
+  const periodos = semestres.filter((s) => s.tipo === "futuro" || s.tipo === "verano").sort((a, b) => ordenSem(a) - ordenSem(b));
+  for (let i = 0; i < periodos.length;) {
+    const inicio = i;
+    const orden = ordenSem(periodos[i]);
+    while (i < periodos.length && ordenSem(periodos[i]) === orden) {
+      const p = periodos[i++];
+      const mismo = p.tipo === "futuro" ? new Set(p.ramos.map((r) => r.id)) : new Set<string>();
+      for (const r of p.ramos) {
+        if (!cumpleRequisitos(r, antes, mismo)) return false;
+      }
+    }
+    for (let j = inicio; j < i; j++) periodos[j].ramos.forEach((r) => antes.add(r.id));
+  }
+  return planRespetaPracticas(ctx, semestres, reprobadosOverride);
+}
+
+/** Número que tendría un semestre nuevo agregado al final del plan (null si no hay semestres futuros). */
+export function nuevoSemestreNumero(plan: Plan): number | null {
+  const futuros = plan.semestres.filter((s) => s.tipo === "futuro");
+  return futuros.length > 0 ? futuros[futuros.length - 1].numero + 1 : null;
+}
+
+/** Quita semestres vacíos y renumera sin dejar saltos al mover ramos. */
+function renumerarSemestres(ctx: Ctx, semestres: SemestrePlan[]): SemestrePlan[] {
+  const ordenados = semestres.filter((s) => s.ramos.length > 0).sort((a, b) => ordenSem(a) - ordenSem(b));
+  const tieneCursando = ordenados.some((s) => s.tipo === "cursando");
+  let proxFuturo = tieneCursando ? ctx.st.semestreActual + 1 : ctx.st.semestreActual;
+  let ultimoRegular = ctx.st.semestreActual;
+  return ordenados.map((s) => {
+    if (s.tipo === "cursando") {
+      ultimoRegular = ctx.st.semestreActual;
+      return { ...s, numero: ctx.st.semestreActual };
+    }
+    if (s.tipo === "futuro") {
+      const numero = proxFuturo++;
+      ultimoRegular = numero;
+      return { ...s, numero };
+    }
+    if (s.tipo === "verano") {
+      return { ...s, numero: ultimoRegular };
+    }
+    return { ...s, numero: proxFuturo };
+  });
+}
+
+function simularMovimiento(ctx: Ctx, plan: Plan, ramoId: string, origen: number, destino: number): SemestrePlan[] | null {
+  if (origen === destino) return null;
+  const ramo = ctx.cur.map[ramoId];
+  if (!ramo) return null;
+  const semestres = plan.semestres.map((s) => ({ ...s, ramos: [...s.ramos] }));
+  const so = semestres.find((s) => s.numero === origen && s.tipo === "futuro");
+  if (!so) return null;
+  const i = so.ramos.findIndex((r) => r.id === ramoId);
+  if (i === -1) return null;
+  let sd = semestres.find((s) => s.numero === destino && s.tipo === "futuro");
+  if (!sd) {
+    if (destino !== nuevoSemestreNumero(plan)) return null;
+    sd = { numero: destino, tipo: "futuro", ramos: [], creditos: 0 };
+    semestres.push(sd);
+  }
+  sd.ramos.push(...so.ramos.splice(i, 1));
+  return renumerarSemestres(ctx, semestres);
+}
+
+const firmaSemestres = (sems: SemestrePlan[]) =>
+  sems.map((s) => `${s.tipo}${s.numero}:${s.ramos.map((r) => r.id).sort().join(",")}`).join("|");
+
+export function puedeMoverRamo(
+  ctx: Ctx,
+  plan: Plan,
+  ramoId: string,
+  origen: number,
+  destino: number,
+  reprobadosOverride?: ReadonlySet<string>,
+): boolean {
+  const sim = simularMovimiento(ctx, plan, ramoId, origen, destino);
+  if (!sim) return false;
+  if (firmaSemestres(sim) === firmaSemestres(plan.semestres)) return false;
+  return semestresValidos(ctx, sim, reprobadosOverride);
+}
+
+/** Explica en palabras simples por qué un ramo no puede moverse a cierto semestre. */
+export function motivoBloqueoMovimiento(
+  ctx: Ctx,
+  plan: Plan,
+  ramoId: string,
+  origen: number,
+  destino: number,
+  reprobadosOverride?: ReadonlySet<string>,
+): string | null {
+  if (puedeMoverRamo(ctx, plan, ramoId, origen, destino, reprobadosOverride)) return null;
   const ramo = ctx.cur.map[ramoId];
   const dest = plan.semestres.find((s) => s.numero === destino && s.tipo === "futuro");
-  if (!ramo || !dest) return false;
-  if (dest.creditos + creditosCarga(ctx, [ramo]) > maxCreditos(ctx)) return false;
-  const antes = baseCompletados(ctx);
+  if (!ramo || origen === destino) return "Mismo semestre";
+  const mc = maxCreditos(ctx);
+  if (dest && dest.creditos + creditosCarga(ctx, [ramo]) > mc) {
+    return `Supera tu tope de ${mc} créditos (hoy tiene ${dest.creditos} cr)`;
+  }
+  const antes = baseCompletados(ctx, reprobadosOverride);
   plan.semestres.forEach((s) => {
     if ((s.tipo === "futuro" || s.tipo === "verano") && s.numero < destino) s.ramos.forEach((x) => x.id !== ramoId && antes.add(x.id));
   });
-  const mismo = new Set(dest.ramos.map((x) => x.id));
-  mismo.add(ramoId);
-  if (!cumpleRequisitos(ramo, antes, mismo)) return false;
-  const dependienteAntes = plan.semestres.some(
+  const faltan = ramo.req.filter((id) => !antes.has(id));
+  if (faltan.length > 0) {
+    return `Requiere aprobar antes ${faltan.map((id) => nombreRamo(ctx, id)).join(", ")}`;
+  }
+  const depSem = plan.semestres.find(
     (s) => s.tipo === "futuro" && s.numero <= destino && s.ramos.some((x) => x.id !== ramoId && x.req.includes(ramoId)),
   );
-  if (dependienteAntes) return false;
-  const simulado = plan.semestres.map((s) => ({
-    ...s,
-    ramos: s.tipo === "futuro" && s.numero === origen ? s.ramos.filter((x) => x.id !== ramoId) : s === dest ? [...s.ramos, ramo] : s.ramos,
-  }));
-  return planRespetaPracticas(ctx, simulado);
+  if (depSem) {
+    const deps = depSem.ramos.filter((x) => x.id !== ramoId && x.req.includes(ramoId)).map((x) => nombreRamo(ctx, x.id));
+    return `Es requisito de ${deps.join(", ")} (sem. ${depSem.numero})`;
+  }
+  const pracSem = plan.semestres.find(
+    (s) => (s.tipo === "futuro" || s.tipo === "verano") && s.numero <= destino && s.ramos.some((x) => x.reglaPractica && x.reqPractica.includes(ramoId)),
+  );
+  if (pracSem) {
+    const pracs = pracSem.ramos.filter((x) => x.reglaPractica && x.reqPractica.includes(ramoId)).map((x) => nombreRamo(ctx, x.id));
+    return `Exigido por ${pracs.join(", ")} (sem. ${pracSem.numero})`;
+  }
+  return "Rompe los requisitos o reglas de práctica profesional";
 }
 
-export function moverRamo(ctx: Ctx, plan: Plan, ramoId: string, origen: number, destino: number): Plan {
-  const semestres = plan.semestres.map((s) => ({ ...s, ramos: [...s.ramos] }));
-  const so = semestres.find((s) => s.numero === origen && s.tipo === "futuro");
-  const sd = semestres.find((s) => s.numero === destino && s.tipo === "futuro");
-  if (!so || !sd) return plan;
-  const i = so.ramos.findIndex((r) => r.id === ramoId);
-  if (i === -1) return plan;
-  sd.ramos.push(...so.ramos.splice(i, 1));
-  return resumirPlan(ctx, { ...plan, semestres });
+export function moverRamo(
+  ctx: Ctx,
+  plan: Plan,
+  ramoId: string,
+  origen: number,
+  destino: number,
+  reprobadosOverride?: ReadonlySet<string>,
+): Plan {
+  const sim = simularMovimiento(ctx, plan, ramoId, origen, destino);
+  if (!sim) return plan;
+  return resumirPlan(ctx, { ...plan, semestres: sim }, true, reprobadosOverride);
 }
 
-export function intercambiar(ctx: Ctx, plan: Plan, sw: Intercambio): Plan {
+export function intercambiar(ctx: Ctx, plan: Plan, sw: Intercambio, reprobadosOverride?: ReadonlySet<string>): Plan {
   const semestres = plan.semestres.map((s) => ({ ...s, ramos: [...s.ramos] }));
   const s1 = semestres.find((s) => s.numero === sw.sem1 && s.tipo === "futuro");
   const s2 = semestres.find((s) => s.numero === sw.sem2 && s.tipo === "futuro");
@@ -413,16 +754,16 @@ export function intercambiar(ctx: Ctx, plan: Plan, sw: Intercambio): Plan {
   const i2 = s2.ramos.findIndex((r) => r.id === sw.ramo2);
   if (i1 < 0 || i2 < 0) return plan;
   [s1.ramos[i1], s2.ramos[i2]] = [s2.ramos[i2], s1.ramos[i1]];
-  return resumirPlan(ctx, { ...plan, semestres });
+  return resumirPlan(ctx, { ...plan, semestres }, true, reprobadosOverride);
 }
 
 /** Intercambios de dos ramos entre semestres que respetan requisitos, créditos y oferta. */
-function calcularIntercambios(ctx: Ctx, plan: Plan): Intercambio[] {
+function calcularIntercambios(ctx: Ctx, plan: Plan, reprobadosOverride?: ReadonlySet<string>): Intercambio[] {
   const futuros = plan.semestres.filter((s) => s.tipo === "futuro");
   if (futuros.length < 2) return [];
   const semDe: Record<string, number> = {};
   futuros.forEach((s) => s.ramos.forEach((r) => (semDe[r.id] = s.numero)));
-  const base = baseCompletados(ctx);
+  const base = baseCompletados(ctx, reprobadosOverride);
   const mc = maxCreditos(ctx);
 
   const antesDe = new Map(futuros.map((s) => {
@@ -469,7 +810,7 @@ function calcularIntercambios(ctx: Ctx, plan: Plan): Intercambio[] {
             ...s,
             ramos: s === s1 ? s.ramos.map((r) => (r === r1 ? r2 : r)) : s === s2 ? s.ramos.map((r) => (r === r2 ? r1 : r)) : s.ramos,
           }));
-          if (!planRespetaPracticas(ctx, sim)) continue;
+          if (!planRespetaPracticas(ctx, sim, reprobadosOverride)) continue;
           vistos.add(key);
           out.push({ ramo1: r1.id, sem1: s1.numero, ramo2: r2.id, sem2: s2.numero, dist: s2.numero - s1.numero, mismoTipo: r1.tipo === r2.tipo ? 1 : 0 });
         }
@@ -479,9 +820,15 @@ function calcularIntercambios(ctx: Ctx, plan: Plan): Intercambio[] {
 }
 
 /** Ramos que una práctica deja adeudados según su posición en el plan. */
-export function deudaPracticaEnPlan(ctx: Ctx, plan: Plan, sem: SemestrePlan, ramo: Ramo): string[] {
+export function deudaPracticaEnPlan(
+  ctx: Ctx,
+  plan: Plan,
+  sem: SemestrePlan,
+  ramo: Ramo,
+  reprobadosOverride?: ReadonlySet<string>,
+): string[] {
   const antes = new Set(aprobadosSet(ctx));
-  if (sem.tipo !== "cursando") ctx.st.cursando.forEach((id) => antes.add(id));
+  if (sem.tipo !== "cursando") cursandoQueAprueban(ctx, reprobadosOverride).forEach((id) => antes.add(id));
   plan.semestres.forEach((s) => {
     if (s.tipo !== "futuro" && s.tipo !== "verano") return;
     const previo = s.numero < sem.numero || (sem.tipo === "verano" && s.tipo === "futuro" && s.numero === sem.numero);
@@ -490,7 +837,7 @@ export function deudaPracticaEnPlan(ctx: Ctx, plan: Plan, sem: SemestrePlan, ram
   return evaluarReglaPractica(ramo, antes).faltan;
 }
 
-// ── Plan guardado ──
+// ── Plan guardado y auditoría de vigencia ──
 
 export function guardarPlan(ctx: Ctx, plan: Plan): PlanGuardado {
   return {
@@ -520,4 +867,52 @@ export function planDesdeGuardado(ctx: Ctx, g: PlanGuardado): Plan {
       ramos: s.ids.map((id) => ctx.cur.map[id]).filter(Boolean),
     })),
   }, false); // El plan guardado se muestra sin edición ni ajustes sugeridos.
+}
+
+/** Verifica si el plan guardado sigue siendo válido frente a tu avance y notas actuales. */
+export function auditarPlanGuardado(
+  ctx: Ctx,
+  guardado: Plan,
+  reprobadosOverride?: ReadonlySet<string>,
+): AuditoriaPlanGuardado {
+  const apr = aprobadosSet(ctx);
+  const pendientes = idsPendientes(ctx, reprobadosOverride);
+  const periodos = guardado.semestres
+    .filter((s) => s.tipo === "futuro" || s.tipo === "verano" || s.tipo === "overflow")
+    .sort((a, b) => ordenSem(a) - ordenSem(b));
+  const enPlan = new Set(periodos.flatMap((s) => s.ramos.map((r) => r.id)));
+  const faltantes = [...pendientes].filter(
+    (id) => !enPlan.has(id) && !(ctx.st.modoPractica === "quitar" && ctx.cur.map[id]?.reglaPractica),
+  );
+  const yaAprobados = [...enPlan].filter((id) => apr.has(id));
+
+  const bloqueados: { id: string; semestre: number; faltan: string[] }[] = [];
+  const antes = baseCompletados(ctx, reprobadosOverride);
+  for (let i = 0; i < periodos.length;) {
+    const inicio = i;
+    const orden = ordenSem(periodos[i]);
+    while (i < periodos.length && ordenSem(periodos[i]) === orden) {
+      const p = periodos[i++];
+      const mismo = p.tipo === "futuro" ? new Set(p.ramos.map((r) => r.id)) : new Set<string>();
+      for (const r of p.ramos) {
+        if (apr.has(r.id)) continue;
+        if (!cumpleRequisitos(r, antes, mismo)) {
+          const faltan = r.reglaPractica
+            ? evaluarReglaPractica(r, antes).faltan
+            : r.req.filter((reqId) => !antes.has(reqId));
+          bloqueados.push({ id: r.id, semestre: p.numero, faltan });
+        }
+      }
+    }
+    for (let j = inicio; j < i; j++) periodos[j].ramos.forEach((r) => antes.add(r.id));
+  }
+
+  const semestreDesactualizado = !!ctx.st.planFijado && ctx.st.planFijado.semestreBase !== ctx.st.semestreActual;
+  return {
+    valido: !semestreDesactualizado && faltantes.length === 0 && bloqueados.length === 0 && yaAprobados.length === 0,
+    semestreDesactualizado,
+    faltantes,
+    bloqueados,
+    yaAprobados,
+  };
 }

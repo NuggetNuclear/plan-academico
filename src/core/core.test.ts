@@ -6,6 +6,7 @@ import {
   ppaConEnCurso,
   causalesEliminacionUDP,
   evaluacionesCausalC,
+  idsReprobandoCurso,
   incidentesUDP,
   situacionSemestreUDP,
   estadoRamo,
@@ -17,7 +18,19 @@ import {
 import { construirCurriculum, evaluarReglaPractica, fechaEgreso, rutaCritica, semestreCalendario } from "./curriculum";
 import { PLANTILLAS, aplicarPlantilla, calcularRamo, inferirEscala, notaDesdePuntaje, plantillaDesdeEntrada, puntajeParaNota, rendimientoRamo, statsCategoria } from "./grades";
 import { evaluacionesConFecha, generarICS } from "./calendar";
-import { generarPlanes, idsPendientes, moverRamo, puedeMoverRamo } from "./planner";
+import {
+  analizarImpactoCurso,
+  auditarPlanGuardado,
+  generarPlanes,
+  guardarPlan,
+  idsPendientes,
+  moverRamo,
+  nuevoSemestreNumero,
+  planDesdeGuardado,
+  practicasArrastradasCurso,
+  puedeMoverRamo,
+  reprobadosEfectivosCurso,
+} from "./planner";
 import { estadoInicial, nuevoUid, normalizarEstado, type Entrada, type Periodo, type PlannerState } from "./state";
 import type { MallaDef } from "./types";
 
@@ -497,6 +510,137 @@ describe("planificación", () => {
     const cadena = rutaCritica(ctx.cur, idsPendientes(ctx));
     expect(cadena.length).toBeGreaterThanOrEqual(7);
     expect(cadena.at(-1)).toBe("CIT-4002");
+  });
+
+  it("replanifica automáticamente cuando vas reprobando dos ramos en curso y posterga sus dependientes", () => {
+    const marcas: Record<string, number> = {};
+    inf.ramos.filter((r) => r.semestre <= 2).forEach((r) => (marcas[r.id] = r.semestre));
+    const cursando = inf.ramos.filter((r) => r.semestre === 3).map((r) => r.id);
+    // Va reprobando Cálculo III (CBM-1006: 3,1) y Estructura de Datos (CIT-2006: 2,8).
+    const parcial = (id: string, n: number) =>
+      entrada(id, null, { categorias: [{ nombre: "Solemnes", peso: 100, notas: [{ n, f: 1 }, { n: null, f: 1 }] }] });
+    const ctx = ctxCon({
+      semestreActual: 3,
+      marcas,
+      cursando,
+      periodos: [
+        {
+          tipo: "regular",
+          numero: 3,
+          ramos: [
+            parcial("CBM-1005", 5.0),
+            parcial("CBM-1006", 3.1),
+            parcial("CBF-1001", 4.6),
+            parcial("CIT-2006", 2.8),
+            parcial("CIT-2114", 5.2),
+          ],
+        },
+      ],
+    });
+
+    expect([...idsReprobandoCurso(ctx)].sort()).toEqual(["CBM-1006", "CIT-2006"]);
+    const pend = idsPendientes(ctx);
+    expect(pend.has("CBM-1006")).toBe(true);
+    expect(pend.has("CIT-2006")).toBe(true);
+    expect(pend.has("CBM-1005")).toBe(false);
+
+    const planes = generarPlanes(ctx);
+    const plan = planes[0];
+    const s4 = plan.semestres.find((s) => s.tipo === "futuro" && s.numero === 4)!;
+    const idsS4 = new Set(s4.ramos.map((r) => r.id));
+    // Reprograma ambos ramos reprobando de inmediato en el próximo semestre.
+    expect(idsS4.has("CBM-1006")).toBe(true);
+    expect(idsS4.has("CIT-2006")).toBe(true);
+    // Ningún ramo que exija CBM-1006 o CIT-2006 puede quedar en S4.
+    expect(idsS4.has("CIT-2107")).toBe(false);
+    expect(idsS4.has("CBF-1002")).toBe(false);
+    expect(idsS4.has("CIT-2007")).toBe(false);
+
+    // Ofrece además la estrategia de recuperación segura cuando hay ramos que repetir.
+    expect(planes.some((p) => p.etiqueta.startsWith("Recuperación segura"))).toBe(true);
+  });
+
+  it("arrastra la práctica profesional en curso si vas reprobando el ramo adeudado en paralelo", () => {
+    const marcas: Record<string, number> = {};
+    // Aprobó todo hasta S4 salvo Desarrollo Web y Móvil (CIT-2008), que cursa en paralelo con Práctica I (CIT-4000).
+    inf.ramos.filter((r) => r.semestre <= 4 && r.id !== "CIT-2008").forEach((r) => (marcas[r.id] = r.semestre));
+    const ctx = ctxCon({
+      semestreActual: 5,
+      marcas,
+      cursando: ["CIT-2008", "CIT-4000"],
+      periodos: [
+        {
+          tipo: "regular",
+          numero: 5,
+          ramos: [
+            entrada("CIT-2008", null, { categorias: [{ nombre: "Solemnes", peso: 100, notas: [{ n: 2.5, f: 1 }, { n: null, f: 1 }] }] }),
+            entrada("CIT-4000", null),
+          ],
+        },
+      ],
+    });
+    expect(practicasArrastradasCurso(ctx)).toEqual([{ practica: "CIT-4000", por: ["CIT-2008"] }]);
+    expect([...reprobadosEfectivosCurso(ctx)].sort()).toEqual(["CIT-2008", "CIT-4000"]);
+    const s6 = generarPlanes(ctx)[0].semestres.find((s) => s.tipo === "futuro")!;
+    expect(s6.ramos.map((r) => r.id)).toEqual(expect.arrayContaining(["CIT-2008", "CIT-4000"]));
+  });
+
+  it("audita un plan guardado y detecta bloqueos cuando pasas a reprobar ramos en curso", () => {
+    const marcas: Record<string, number> = {};
+    inf.ramos.filter((r) => r.semestre <= 2).forEach((r) => (marcas[r.id] = r.semestre));
+    const cursando = inf.ramos.filter((r) => r.semestre === 3).map((r) => r.id);
+    const inicial = ctxCon({ semestreActual: 3, marcas, cursando });
+    const fijado = guardarPlan(inicial, generarPlanes(inicial)[0]);
+    expect(auditarPlanGuardado(inicial, planDesdeGuardado(inicial, fijado)).valido).toBe(true);
+
+    const conReprobados = ctxCon({
+      semestreActual: 3,
+      marcas,
+      cursando,
+      planFijado: fijado,
+      periodos: [
+        {
+          tipo: "regular",
+          numero: 3,
+          ramos: [
+            entrada("CBM-1006", null, { categorias: [{ nombre: "Solemnes", peso: 100, notas: [{ n: 3.0, f: 1 }, { n: null, f: 1 }] }] }),
+            entrada("CIT-2006", null, { categorias: [{ nombre: "Solemnes", peso: 100, notas: [{ n: 2.9, f: 1 }, { n: null, f: 1 }] }] }),
+          ],
+        },
+      ],
+    });
+    const aud = auditarPlanGuardado(conReprobados, planDesdeGuardado(conReprobados, fijado));
+    expect(aud.valido).toBe(false);
+    expect(aud.faltantes.sort()).toEqual(["CBM-1006", "CIT-2006"]);
+    expect(aud.bloqueados.map((b) => b.id)).toEqual(expect.arrayContaining(["CIT-2007", "CBF-1002"]));
+
+    const impacto = analizarImpactoCurso(conReprobados);
+    expect(impacto.porRamo["CBM-1006"].bloqueaDirectos).toEqual(expect.arrayContaining(["CBF-1002", "CIT-2107"]));
+    expect(impacto.porRamo["CIT-2006"].bloqueaDirectos).toContain("CIT-2007");
+  });
+
+  it("permite abrir un semestre nuevo al mover un ramo libre y renumera sin dejar huecos", () => {
+    const ctx = ctxCon();
+    const plan = generarPlanes(ctx)[0];
+    const nuevo = nuevoSemestreNumero(plan)!;
+
+    // CFG-4 (semestre 7) no puede ir después de Práctica II (exige hasta semestre 8).
+    const semCfg4 = plan.semestres.find((s) => s.tipo === "futuro" && s.ramos.some((r) => r.id === "CFG-4"))!;
+    expect(puedeMoverRamo(ctx, plan, "CFG-4", semCfg4.numero, nuevo)).toBe(false);
+
+    // CIT-33XX (electivo de semestre 9 sin dependientes) sí puede abrir un semestre nuevo al final.
+    const origenSem = plan.semestres.find((s) => s.tipo === "futuro" && s.ramos.length >= 2 && s.ramos.some((r) => r.id === "CIT-33XX"))!;
+    expect(puedeMoverRamo(ctx, plan, "CIT-33XX", origenSem.numero, nuevo)).toBe(true);
+    const alargado = moverRamo(ctx, plan, "CIT-33XX", origenSem.numero, nuevo);
+    expect(alargado.semestresRestantes).toBe(plan.semestresRestantes + 1);
+    expect(alargado.semestres.at(-1)!.ramos.map((r) => r.id)).toEqual(["CIT-33XX"]);
+
+    // Al devolverlo a un semestre con cupo, el semestre extra desaparece sin huecos de numeración.
+    const conCupo = alargado.semestres.find((s) => s.tipo === "futuro" && s.numero < nuevo && s.creditos + 6 <= 36)!;
+    const restaurado = moverRamo(ctx, alargado, "CIT-33XX", nuevo, conCupo.numero);
+    expect(restaurado.semestresRestantes).toBe(plan.semestresRestantes);
+    const nums = restaurado.semestres.filter((s) => s.tipo === "futuro").map((s) => s.numero);
+    expect(nums).toEqual(nums.map((_, i) => nums[0] + i));
   });
 });
 
