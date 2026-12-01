@@ -1,27 +1,24 @@
-# Formulario de ayuda y reporte de errores
+# Formulario de ayuda
 
-En **Ayuda** hay dos secciones para hablar conmigo:
-
-- **Escríbeme: dudas e ideas** — formulario dentro de la app (`src/views/ayuda/Sugerencias.tsx`). Guarda el mensaje en Firestore. Pensado para quien no tiene cuenta de GitHub o no quiere que su mensaje sea público.
-- **Reportar un error** — enlaces a *New issue* con la plantilla `.github/ISSUE_TEMPLATE/error.yml` y a la lista de issues. Los errores van a GitHub para poder seguirlos y avisar cuando estén arreglados.
+En **Ayuda › Escríbeme: dudas, ideas o errores** hay un formulario dentro de la app (`src/views/ayuda/Sugerencias.tsx`) que guarda el mensaje en Firestore. Los errores se reportan por el mismo formulario, con el tipo «Error u otro».
 
 ## Qué recoge el formulario
 
 | Campo | Regla |
 |---|---|
-| `tipo` | `duda`, `idea` u `otro` |
+| `tipo` | `duda`, `idea` u `otro` (en pantalla, «Error u otro») |
 | `mensaje` | 10 a 2.000 caracteres, obligatorio (se guarda sin espacios al inicio ni al final) |
 | `correo` | Opcional (cadena vacía si no viene), máx. 120, solo para responder |
 | `creado` | `serverTimestamp()` |
 
-Nada más: ni la cuenta de Google aunque haya sesión, ni datos académicos, ni capturas. Las capturas se piden en el issue de GitHub.
+Nada más: ni la cuenta de Google aunque haya sesión, ni datos académicos, ni capturas.
 
 ## Cómo funciona
 
 - `src/sugerencias/validar.ts` valida en el navegador (con tests).
 - `src/sugerencias/enviar.ts` reutiliza el Firebase de la sincronización (`cargarFirebase` de `src/sync/useSync.ts`) y hace un `addDoc` en `sugerencias`, con 15 s de tope y sin reintentos. Si falla, el texto se conserva en el formulario.
 - `firestore.rules` repite las reglas: solo `create` con exactamente esos cuatro campos, `tipo` válido, largos dentro del rango y `creado == request.time`. Nadie puede leer, editar ni borrar desde la web.
-- El formulario solo aparece si están las variables `VITE_FIREBASE_*` (las mismas de la sincronización). Sin ellas, la sección muestra un enlace a GitHub.
+- El formulario solo aparece si están las variables `VITE_FIREBASE_*` (las mismas de la sincronización). Sin ellas, la sección avisa que el formulario no está disponible.
 
 **Contra abuso:** campo trampa oculto (si viene lleno, se descarta en silencio) y 60 s de espera entre envíos en el mismo navegador. Ambos se pueden saltar con una petición directa, así que el límite real son las reglas (tamaño máximo por documento) y lo que se configure en Firebase.
 

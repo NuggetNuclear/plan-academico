@@ -6,7 +6,7 @@ export type TipoSugerencia = "duda" | "idea" | "otro";
 export const TIPOS: { valor: TipoSugerencia; etiqueta: string }[] = [
   { valor: "duda", etiqueta: "Duda" },
   { valor: "idea", etiqueta: "Idea" },
-  { valor: "otro", etiqueta: "Otro" },
+  { valor: "otro", etiqueta: "Error u otro" },
 ];
 
 export const MIN_MENSAJE = 10;

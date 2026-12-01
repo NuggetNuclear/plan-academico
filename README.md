@@ -15,7 +15,7 @@ Malla interactiva, notas con ponderaciones, simulador de PPA, planificación de 
 - **Plan de carrera:** una sola página que responde cuándo terminas y qué inscribir el próximo semestre; el resto de la carrera como línea de tiempo. Tope de créditos ajustable ahí mismo, reglas de práctica (dentro de la carga, sobrecupo, verano o fuera del plan), «Cambiar ramos de semestre» con validación de requisitos y créditos, intercambios que no alargan la carrera, otras formas de ordenar los ramos que terminan igual, guardar el plan y PDF.
 - **Estadísticas:** PPA, créditos inscritos/aprobados/reprobados/de avance, evolución del PPA (gráfico o tabla), aprobación de créditos por semestre, fortalezas por área (Matemáticas, Ciencias básicas, Programación, Software/datos/IA, Sistemas y redes, Telecomunicaciones, Gestión, Comunicación y formación general, Electivos) y distribución de notas por ramo o por evaluación.
 - **Asistente de inicio, modo oscuro, exportar/importar, sincronización opcional con Google.**
-- **Ayuda:** cómo funciona, reglas de la carrera (prácticas y causales), cómo se calcula cada dato, un formulario para escribirme dudas e ideas y un acceso para reportar errores en los [issues de GitHub](https://github.com/NuggetNuclear/plan-academico/issues).
+- **Ayuda:** cómo funciona, reglas de la carrera (prácticas y causales), cómo se calcula cada dato, y un formulario para escribirme dudas, ideas o errores.
 
 **Herramientas avanzadas**
 
@@ -114,8 +114,7 @@ La app está hecha solo para esta carrera: las causales, las prácticas, el impo
 
 ## Dudas, ideas y errores
 
-- **Dudas e ideas:** escríbeme desde **Ayuda › Escríbeme** en la app. El formulario guarda el mensaje en la colección `sugerencias` de Firestore (solo se puede crear, no leer desde la web) y aparece cuando la sincronización con Google está configurada. Detalles en [`docs/formulario-ayuda.md`](docs/formulario-ayuda.md).
-- **Errores:** abre un [issue](https://github.com/NuggetNuclear/plan-academico/issues/new?template=error.yml) con la plantilla de error. Son públicos: no incluyas notas ni datos personales.
+- Escríbeme desde **Ayuda › Escríbeme** en la app. El formulario guarda el mensaje en la colección `sugerencias` de Firestore (solo se puede crear, no leer desde la web) y aparece cuando la sincronización con Google está configurada. Detalles en [`docs/formulario-ayuda.md`](docs/formulario-ayuda.md).
 
 ## Sincronización con Google (opcional)
 
@@ -127,12 +126,6 @@ La app está hecha solo para esta carrera: las causales, las prácticas, el impo
 Sin esas variables, el botón de Google aparece desactivado y todo sigue funcionando en el navegador.
 
 La copia en la nube va cifrada de extremo a extremo (`src/sync/cifrado.ts`): PBKDF2-SHA-256 con 600.000 iteraciones a partir de una contraseña que elige cada persona, AES-256-GCM con IV aleatorio por escritura, el uid como dato autenticado y relleno a bloques de 4 KB. La clave se recuerda en IndexedDB como `CryptoKey` no extraíble y se borra al cerrar sesión. Firestore solo ve `{ v, iter, sal, iv, datos }`.
-
-## Créditos
-
-Este proyecto es un remake de código abierto del [Planner original](https://sofiiahh.github.io/Planner/) de **Sofía Solorza** (UC). El código del original no está publicado, así que la app se rehízo para que cualquiera pueda verla, usarla y mejorarla.
-
-El repositorio es público: puedes revisar el código, abrir issues o proponer cambios con un pull request.
 
 ## Aviso
 

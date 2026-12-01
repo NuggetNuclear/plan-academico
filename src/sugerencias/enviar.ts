@@ -40,6 +40,6 @@ export async function enviarSugerencia({ tipo, mensaje, correo }: DatosSugerenci
     return null;
   } catch (e) {
     if (e instanceof Error && e.message === "tiempo") return "El envío está tardando demasiado. Revisa tu conexión e inténtalo de nuevo.";
-    return "No pude recibir tu mensaje. Inténtalo de nuevo en un rato o repórtalo en GitHub.";
+    return "No pude recibir tu mensaje. Inténtalo de nuevo en un rato.";
   }
 }

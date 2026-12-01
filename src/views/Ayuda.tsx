@@ -1,9 +1,9 @@
-import { BookOpen, Briefcase, Bug, Calculator, CalendarDays, ChevronDown, CircleCheck, CircleX, FileUp, Keyboard, Lightbulb, MessageSquare, Route, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, Briefcase, Calculator, CalendarDays, ChevronDown, CircleCheck, CircleX, FileUp, Keyboard, Lightbulb, MessageSquare, Route, ShieldCheck, Sparkles } from "lucide-react";
 import { nombreRamo, siglaRamo } from "../core/academic";
 import { useCtx } from "../store/app";
 import { Kbd } from "../ui/comun";
 import { Aviso, cx } from "../ui/primitives";
-import { ReportarError, Sugerencias } from "./ayuda/Sugerencias";
+import { Sugerencias } from "./ayuda/Sugerencias";
 
 function Seccion({ id, icono, titulo, children, abierta }: { id?: string; icono: React.ReactNode; titulo: string; children: React.ReactNode; abierta?: boolean }) {
   return (
@@ -48,7 +48,6 @@ export function Ayuda() {
             ["#ayuda-herramientas", "Herramientas extra"],
             ["#ayuda-atajos", "Atajos de teclado"],
             ["#ayuda-escribeme", "Escríbeme"],
-            ["#ayuda-errores", "Reportar un error"],
             ["#ayuda-sobre", "Sobre la app"],
           ].map(([h, t]) => (
             <li key={h}>
@@ -242,12 +241,8 @@ export function Ayuda() {
           </ul>
         </Seccion>
 
-        <Seccion id="ayuda-escribeme" icono={<MessageSquare />} titulo="Escríbeme: dudas e ideas">
+        <Seccion id="ayuda-escribeme" icono={<MessageSquare />} titulo="Escríbeme: dudas, ideas o errores">
           <Sugerencias />
-        </Seccion>
-
-        <Seccion id="ayuda-errores" icono={<Bug />} titulo="Reportar un error">
-          <ReportarError />
         </Seccion>
 
         <Seccion id="ayuda-sobre" icono={<Sparkles />} titulo="Sobre la app">
@@ -257,20 +252,7 @@ export function Ayuda() {
           <p>
             <strong>Tus datos son tuyos:</strong> todo se guarda en tu navegador. Si activas la sincronización con Google, se guarda una copia cifrada con una contraseña que solo tú conoces. Exporta un respaldo de vez en cuando desde Configuración › Importar y respaldar.
           </p>
-          <p>
-            <strong>Créditos:</strong> Notas es un remake del{" "}
-            <a className="font-semibold text-accent hover:underline" href="https://sofiiahh.github.io/Planner/" target="_blank" rel="noopener noreferrer">
-              Planner original
-            </a>{" "}
-            de <strong>Sofía Solorza</strong> de la Universidad Católica para el ramo de Ciencia de datos. Lamentablemente el código no está publicado, así que este es un remake de la app con un stack diferente y de código abierto. La idea es que cualquier estudiante pueda usarlo y adaptarlo a lo que necesite.
-          </p>
-          <p>
-            Es un proyecto independiente, no es oficial de ninguna universidad. El código es público en{" "}
-            <a className="font-semibold text-accent hover:underline" href="https://github.com/NuggetNuclear/plan-academico" target="_blank" rel="noopener noreferrer">
-              GitHub
-            </a>
-            : puedes revisarlo, abrir issues o proponer cambios.
-          </p>
+          <p>Es un proyecto independiente: no es oficial de ninguna universidad.</p>
         </Seccion>
       </div>
     </div>
