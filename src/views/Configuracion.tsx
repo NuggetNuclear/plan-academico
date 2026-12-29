@@ -234,12 +234,12 @@ function Apariencia() {
     <>
       <Tarjeta className="space-y-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
             <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
               <Palette aria-hidden="true" className="size-5" />
             </span>
-            <div>
-              <h2 className="text-[16px] font-bold tracking-tight">Apariencia y colores</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words text-[16px] font-bold tracking-tight">Apariencia y colores</h2>
               <p className="mt-0.5 text-[13px] text-fg-2">
                 Personaliza el modo, la superficie, el color de acento y la paleta de tus ramos con contraste WCAG verificado en tiempo real.
               </p>
@@ -548,7 +548,7 @@ function Apariencia() {
             <h3 id="apariencia-radio" className="text-[14.5px] font-bold">Estilo de esquinas</h3>
             <p className="mt-0.5 text-[12.5px] text-fg-2">Ajusta el redondeado de tarjetas, campos y controles.</p>
           </div>
-          <div role="group" aria-labelledby="apariencia-radio" className="grid grid-cols-3 gap-2.5">
+          <div role="group" aria-labelledby="apariencia-radio" className="grid grid-cols-3 gap-2 sm:gap-2.5">
             {OPCIONES_RADIO.map((op) => {
               const activo = apariencia.radio === op.valor;
               return (
@@ -558,7 +558,7 @@ function Apariencia() {
                   aria-pressed={activo}
                   onClick={() => setApariencia({ radio: op.valor })}
                   className={cx(
-                    "flex flex-col items-start gap-2 rounded-2xl border p-3 text-left transition-colors",
+                    "flex flex-col items-start gap-2 rounded-2xl border p-2.5 text-left transition-colors sm:p-3",
                     activo
                       ? "border-accent bg-accent-soft/70 ring-1 ring-accent"
                       : "border-line bg-surface-2 hover:bg-surface-3",
@@ -606,12 +606,12 @@ function SelectorMallaCard() {
   return (
     <Tarjeta>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-ok-soft text-ok">
             <Layers className="size-4.5" />
           </span>
-          <div>
-            <h2 className="text-[15px] font-bold">Malla curricular activa</h2>
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-[15px] font-bold">Malla curricular activa</h2>
             <p className="mt-0.5 text-[13px] text-fg-2">
               Elige qué malla oficial de la EIT UDP quieres usar. Cada malla guarda su propio avance y notas por separado.
             </p>

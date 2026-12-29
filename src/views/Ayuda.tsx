@@ -10,7 +10,7 @@ function Seccion({ id, icono, titulo, children, abierta }: { id?: string; icono:
     <details id={id} open={abierta} className="card group overflow-hidden">
       <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent [&>svg]:size-[18px]">{icono}</span>
-        <h2 className="flex-1 text-[15px] font-bold">{titulo}</h2>
+        <h2 className="min-w-0 flex-1 break-words text-[15px] font-bold">{titulo}</h2>
         <ChevronDown aria-hidden="true" className="size-5 text-fg-3 transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-3 border-t border-line px-5 py-4 text-[13.5px] leading-relaxed text-fg-2 [&_strong]:text-fg">{children}</div>

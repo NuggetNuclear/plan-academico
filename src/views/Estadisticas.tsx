@@ -188,7 +188,7 @@ export function Estadisticas() {
           ) : (
             <ul className="space-y-3">
               {areas.map((a) => (
-                <li key={a.area} className="grid grid-cols-[minmax(0,170px)_1fr_auto] items-center gap-3 text-[13px]">
+                <li key={a.area} className="grid grid-cols-[minmax(0,120px)_1fr_auto] items-center gap-2.5 text-[13px] sm:grid-cols-[minmax(0,170px)_1fr_auto] sm:gap-3">
                   <span className="min-w-0">
                     <strong className="block leading-snug">{ctx.cur.areas[a.area] ?? a.area}</strong>
                     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-fg-3">

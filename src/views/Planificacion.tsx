@@ -1120,7 +1120,7 @@ export function Planificacion() {
             </span>
           )}
         </div>
-        <h2 id="plan-titulo" aria-live="polite" className="mt-3 text-[24px] leading-[1.15] font-extrabold tracking-[-0.03em] sm:text-[30px]">
+        <h2 id="plan-titulo" aria-live="polite" className="mt-3 text-[22px] leading-[1.15] font-extrabold tracking-[-0.03em] break-words text-balance sm:text-[30px]">
           {ultimo !== null ? <>Terminas la carrera el {fechaEgreso(ctx.st.semestreActual, ultimo, ctx.st.congelaciones)}</> : "No te quedan ramos por planificar"}
         </h2>
         <p className="mt-1.5 max-w-2xl text-[14.5px] font-medium text-white/85">
@@ -1266,7 +1266,7 @@ export function Planificacion() {
             <div
               role="group"
               aria-label="¿Cuándo terminas la práctica de verano?"
-              className="inline-flex shrink-0 flex-wrap gap-1 rounded-full bg-surface-2 p-1"
+              className="inline-flex max-w-full shrink-0 flex-wrap gap-1 rounded-2xl bg-surface-2 p-1 sm:rounded-full"
             >
               <button
                 type="button"
@@ -1316,9 +1316,9 @@ export function Planificacion() {
       {proximo && (
         <Tarjeta>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
+            <div className="min-w-0 flex-1">
               <p className="text-[12.5px] font-semibold text-fg-2">Tu próximo semestre · {etiquetaSemestre(proximo, verano)}</p>
-              <h2 className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[18px] font-bold tracking-tight">
+              <h2 className="mt-0.5 flex flex-wrap items-center gap-1.5 break-words text-[17px] font-bold tracking-tight sm:text-[18px]">
                 <span>
                   Inscribe {plural(proximo.ramos.length, "ramo")} <span className="font-semibold text-fg-3">· <DetalleSemestre sem={proximo} plan={plan} /></span>
                 </span>

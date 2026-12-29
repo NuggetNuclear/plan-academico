@@ -752,7 +752,7 @@ export function Horarios() {
 
       {/* ── Selector principal: Mi horario actual (desde Notas) vs Armar horario ── */}
       {oferta && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="scroll-x flex max-w-full items-center justify-between gap-2 pb-0.5">
           <Segmentado
             etiqueta="Sección de horarios"
             valor={seccionHorarios}
@@ -856,24 +856,26 @@ export function Horarios() {
             <div className={cx(pestanaMovil === "horario" ? "block" : "hidden lg:block")}>
               <section className="card space-y-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Segmentado
-                      etiqueta="Modo de armado"
-                      valor={modo}
-                      onChange={(m) => {
-                        setModo(m);
-                        if (m === "manual" && seccionesActivas.length) {
-                          const map: Record<string, string> = {};
-                          seccionesActivas.forEach((s) => (map[s.codigo] = s.paquete));
-                          setSeleccionManual((prev) => ({ ...prev, ...map }));
-                        }
-                      }}
-                      opciones={[
-                        { valor: "auto", etiqueta: "Automático" },
-                        { valor: "manual", etiqueta: "Manual" },
-                        { valor: "simular", etiqueta: "Simular toma" },
-                      ]}
-                    />
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <div className="scroll-x max-w-full">
+                      <Segmentado
+                        etiqueta="Modo de armado"
+                        valor={modo}
+                        onChange={(m) => {
+                          setModo(m);
+                          if (m === "manual" && seccionesActivas.length) {
+                            const map: Record<string, string> = {};
+                            seccionesActivas.forEach((s) => (map[s.codigo] = s.paquete));
+                            setSeleccionManual((prev) => ({ ...prev, ...map }));
+                          }
+                        }}
+                        opciones={[
+                          { valor: "auto", etiqueta: "Automático" },
+                          { valor: "manual", etiqueta: "Manual" },
+                          { valor: "simular", etiqueta: "Simular toma" },
+                        ]}
+                      />
+                    </div>
 
                     {modo !== "manual" && (
                       <select

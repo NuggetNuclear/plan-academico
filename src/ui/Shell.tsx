@@ -260,7 +260,7 @@ function SelectorTema() {
 
   return (
     <>
-      <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
+      <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" className="size-9 sm:size-11" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
         {oscuro ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
       </BotonIcono>
       <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={284} className="p-3">
@@ -404,10 +404,10 @@ function SelectorMalla() {
         aria-expanded={abierto}
         aria-label={`Malla activa: ${actual.nombre}. Cambiar malla`}
         title="Malla activa — clic para cambiar"
-        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-2.5 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60 sm:px-3"
+        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-ok/30 bg-ok-soft px-2 py-1 text-[11.5px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60 sm:gap-1.5 sm:px-3 sm:text-[12px]"
       >
-        <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="max-w-[110px] truncate sm:max-w-none">
+        <CheckCircle2 aria-hidden="true" className="hidden size-3.5 shrink-0 sm:block" />
+        <span className="max-w-[78px] truncate sm:max-w-none">
           <span className="hidden sm:inline">Malla: </span>
           {actual.nombreCorto}
         </span>
@@ -469,8 +469,8 @@ function Encabezado() {
         <div className="lg:hidden">
           <Marca compacta />
         </div>
-        <div className="min-w-0 flex-1 pl-1.5 lg:pl-0">
-          <h1 className="break-words text-lg leading-tight font-extrabold tracking-tight sm:text-2xl">{itemDe(vista).titulo}</h1>
+        <div className="min-w-0 flex-1 pl-1 lg:pl-0">
+          <h1 title={itemDe(vista).titulo} className="truncate text-[16px] leading-tight font-extrabold tracking-tight sm:text-2xl">{itemDe(vista).titulo}</h1>
           <p className="mt-0.5 hidden truncate text-[12.5px] font-medium text-fg-2 sm:block">{itemDe(vista).descripcion}</p>
           <div className="mt-1.5 hidden flex-wrap items-center gap-2 md:flex">
             {malla && (
@@ -494,12 +494,13 @@ function Encabezado() {
           <span>Buscar ramo o acción</span>
           <kbd className="ml-4 rounded-md bg-surface-2 px-1.5 font-mono text-[10.5px]">{mac ? "⌘" : "Ctrl"} K</kbd>
         </button>
-        <BotonIcono etiqueta="Buscar" className="md:hidden" onClick={() => setPaleta(true)}>
+        <BotonIcono etiqueta="Buscar" className="size-9 sm:size-11 md:hidden" onClick={() => setPaleta(true)}>
           <Search className="size-[18px]" />
         </BotonIcono>
         <BotonIcono
           etiqueta={puedeDeshacer ? `Deshacer: ${ultimo}` : "Nada que deshacer"}
           disabled={!puedeDeshacer}
+          className={cx("size-9 sm:size-11", !puedeDeshacer && "hidden sm:inline-flex")}
           onClick={() => {
             const e = useApp.getState().deshacer();
             if (e) toast(`Deshecho: ${e}`, "info");
@@ -563,21 +564,25 @@ function NavMovil() {
 
 function Pie() {
   const irA = useUI((s) => s.irA);
-  const enlace = "rounded-full px-2 py-1 font-semibold hover:bg-surface hover:text-fg";
+  const enlace = "rounded-full px-2.5 py-1 font-semibold transition-colors hover:bg-surface hover:text-fg";
   return (
-    <footer className="mx-auto mt-12 flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 pt-6 pb-32 text-[12.5px] text-fg-3 sm:px-6 lg:px-8 lg:pb-8">
-      <p className="max-w-xl">Herramienta de orientación: confirma siempre la oferta y las reglas vigentes con tu universidad. Tus datos se guardan en este navegador.</p>
-      <nav aria-label="Enlaces del pie" className="-mx-2 flex flex-wrap items-center">
-        <button type="button" className={enlace} onClick={() => irA("ayuda")}>
-          Cómo se calcula todo
-        </button>
-        <a className={enlace} href="./privacidad.html">
-          Privacidad
-        </a>
-        <a className={enlace} href="./terminos.html">
-          Términos de uso
-        </a>
-      </nav>
+    <footer className="mx-auto mt-12 max-w-[1400px] px-4 pt-6 pb-28 text-[12.5px] text-fg-3 sm:px-6 lg:px-8 lg:pb-8">
+      <div className="flex flex-col items-center gap-3 border-t border-line/60 pt-5 text-center md:flex-row md:items-center md:justify-between md:text-left">
+        <p className="max-w-xl leading-relaxed">
+          Herramienta de orientación: confirma siempre la oferta y las reglas vigentes con tu universidad. Tus datos se guardan en este navegador.
+        </p>
+        <nav aria-label="Enlaces del pie" className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1 md:justify-end">
+          <button type="button" className={enlace} onClick={() => irA("ayuda")}>
+            Cómo se calcula todo
+          </button>
+          <a className={enlace} href="./privacidad.html">
+            Privacidad
+          </a>
+          <a className={enlace} href="./terminos.html">
+            Términos de uso
+          </a>
+        </nav>
+      </div>
     </footer>
   );
 }

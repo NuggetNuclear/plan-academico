@@ -312,7 +312,7 @@ function RegistroNotas() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <label htmlFor="notas-periodo" className="sr-only">Periodo</label>
           <select id="notas-periodo" className="input !w-auto max-w-full !py-2 !text-base font-bold" value={periodo ? clavePeriodo(periodo) : ""} onChange={(e) => { setSel(e.target.value); setBuscar(""); setAgregando(false); }}>
             {ordenados.map((p) => <option key={clavePeriodo(p)} value={clavePeriodo(p)}>{nombrePeriodo(p, verano)}{esPeriodoActual(ctx.st, p) ? " · En curso" : ""}</option>)}

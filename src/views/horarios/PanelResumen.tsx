@@ -80,8 +80,8 @@ export function PanelResumen({
       {secciones.length > 0 && (
         <section className="card p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[15px] font-bold text-fg">
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words text-[15px] font-bold text-fg">
                 Paquetes para toma de ramos
               </h2>
               <p className="text-[12px] text-fg-3">

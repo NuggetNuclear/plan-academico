@@ -291,7 +291,7 @@ function Destacada({ onRegistrar }: { onRegistrar: AbrirRegistro }) {
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.16] px-3 py-1.5 text-[12px] font-bold">
             <Sparkles aria-hidden="true" className="size-3.5" /> {etiqueta}
           </span>
-          <h2 className="mt-3 text-[26px] leading-[1.1] font-extrabold tracking-[-0.03em] break-words sm:text-[32px]">{titulo}</h2>
+          <h2 className="mt-3 text-[22px] leading-[1.12] font-extrabold tracking-[-0.03em] break-words text-balance sm:text-[32px]">{titulo}</h2>
           {subtitulo && <p className="mt-1.5 max-w-xl text-[14.5px] font-medium text-white/85">{subtitulo}</p>}
         </div>
         {lateral}
@@ -665,8 +665,8 @@ function MisRamos({ onRegistrar }: { onRegistrar: AbrirRegistro }) {
   return (
     <section aria-labelledby="titulo-mis-ramos" className="min-w-0">
       <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
-        <h2 id="titulo-mis-ramos" className="text-[17px] font-bold tracking-tight">Mis ramos · S{ctx.st.semestreActual}</h2>
-        <button type="button" className="inline-flex min-h-9 items-center gap-1 text-[13px] font-bold text-accent hover:underline" onClick={() => irA("notas")}>
+        <h2 id="titulo-mis-ramos" className="min-w-0 truncate text-[16px] font-bold tracking-tight sm:text-[17px]">Mis ramos · S{ctx.st.semestreActual}</h2>
+        <button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1 text-[13px] font-bold text-accent hover:underline" onClick={() => irA("notas")}>
           Ver notas <ChevronRight className="size-4" />
         </button>
       </div>
@@ -740,7 +740,7 @@ function ProximasEvaluaciones() {
   return (
     <section aria-labelledby="titulo-proximas" className="min-w-0">
       <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
-        <h2 id="titulo-proximas" className="text-[17px] font-bold tracking-tight">Próximas evaluaciones</h2>
+        <h2 id="titulo-proximas" className="min-w-0 truncate text-[16px] font-bold tracking-tight sm:text-[17px]">Próximas evaluaciones</h2>
         <button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1 text-[13px] font-bold text-accent hover:underline" onClick={() => irA("agenda")}>
           Ver agenda <ChevronRight className="size-4" />
         </button>

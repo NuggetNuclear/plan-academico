@@ -175,8 +175,8 @@ export function HorarioActual({
       {/* ── Cabecera + grilla del horario actual ── */}
       <section className="card space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[16px] font-extrabold text-fg">
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-[16px] font-extrabold text-fg">
               Mi horario actual · Semestre {ctx.st.semestreActual}
             </h2>
             <p className="text-[12.5px] text-fg-2 tabular">

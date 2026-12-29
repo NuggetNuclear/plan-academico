@@ -49,7 +49,7 @@ function Mes({ evs, mes, onMes, onAbrir }: { evs: Evaluacion[]; mes: Date; onMes
           <BotonIcono etiqueta="Mes anterior" onClick={() => mover(-1)}>
             <ChevronLeft className="size-5" />
           </BotonIcono>
-          <h2 aria-live="polite" className="text-[16px] font-bold first-letter:uppercase">{FMT_TITULO_MES.format(primero)}</h2>
+          <h2 aria-live="polite" className="min-w-0 truncate text-center text-[15px] font-bold first-letter:uppercase sm:text-[16px]">{FMT_TITULO_MES.format(primero)}</h2>
           <BotonIcono etiqueta="Mes siguiente" onClick={() => mover(1)}>
             <ChevronRight className="size-5" />
           </BotonIcono>

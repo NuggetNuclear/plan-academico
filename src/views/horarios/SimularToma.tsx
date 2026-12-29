@@ -436,7 +436,7 @@ export function SimularToma({
       {/* ── Cola de prioridad + ramos ya inscritos ── */}
       <div className="rounded-2xl border border-line bg-surface-2/50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-[12.5px] font-bold text-fg">
               Orden de prioridad ({Object.keys(inscritos).length}/{totalRamos} inscritos)
             </p>
@@ -544,13 +544,13 @@ export function SimularToma({
         >
           {/* Cabecera de la tarjeta grande */}
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3.5">
-            <div className="flex items-start gap-3">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
               <span
                 className="mt-1 size-3.5 shrink-0 rounded-full"
                 style={{ backgroundColor: colorDeRamo(codigosOrden, ramoActual.codigo) }}
                 aria-hidden="true"
               />
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Insignia tono="acento">
                     Paso {pasoActual} de {totalRamos}
@@ -562,7 +562,7 @@ export function SimularToma({
                     {ramoActual.creditos} cr
                   </span>
                 </div>
-                <h3 className="mt-1 text-[17px] font-extrabold text-fg sm:text-[18px]">
+                <h3 className="mt-1 break-words text-[16px] font-extrabold text-fg sm:text-[18px]">
                   {ramoActual.nombre}
                 </h3>
                 <p className="mt-0.5 text-[12px] text-fg-2">
