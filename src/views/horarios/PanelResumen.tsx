@@ -84,7 +84,10 @@ export function PanelResumen({
               <h2 className="text-[15px] font-bold text-fg">
                 Paquetes para toma de ramos
               </h2>
-              <p className="text-[12.5px] text-fg-2 tabular">
+              <p className="text-[12px] text-fg-3">
+                Códigos listos para copiar y pegar en el portal de inscripción UDP.
+              </p>
+              <p className="mt-0.5 text-[12.5px] text-fg-2 tabular">
                 {secciones.length} {secciones.length === 1 ? "asignatura" : "asignaturas"} ·{" "}
                 <strong>{totalCr} créditos</strong>
               </p>
@@ -93,6 +96,7 @@ export function PanelResumen({
               <Boton
                 variante="primario"
                 tamano="sm"
+                title="Guarda estos ramos y sus secciones en tu semestre actual de Notas y Mi horario actual"
                 icono={<NotebookPen className="size-4" />}
                 onClick={onLlevarANotas}
               >

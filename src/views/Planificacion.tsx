@@ -72,8 +72,32 @@ import { confirmar, toast, useUI } from "../store/ui";
 import { colorTipo } from "../ui/comun";
 import { OpcionMenu, Popover } from "../ui/overlays";
 import { Aviso, Boton, Insignia, Tarjeta, cx } from "../ui/primitives";
+import { TutorialGuia, type PasoTutorial } from "../ui/TutorialGuia";
 import { letrasCausal } from "./riesgoCausal";
 import { restantesDe, usePlanes } from "./plan/usePlanes";
+
+const PASOS_PLANIFICACION: PasoTutorial[] = [
+  {
+    titulo: "Compara ritmos de egreso",
+    descripcion:
+      "Alterna entre Ritmo normal, Acelerado (sin sobrecarga) y Máxima velocidad (con sobrecarga y solicitudes) para ver cuándo terminarías.",
+  },
+  {
+    titulo: "Ajusta créditos o mueve ramos",
+    descripcion:
+      "En Ritmo normal puedes cambiar tu límite de créditos por semestre y tocar «Cambiar ramos de semestre» para acomodar tu carga.",
+  },
+  {
+    titulo: "Simula tu semestre actual",
+    descripcion:
+      "En el panel de ramos en curso cambia entre «Apruebo» y «Repruebo» para ver si se atrasa tu egreso, sin modificar tus notas reales.",
+  },
+  {
+    titulo: "Guarda tu ruta",
+    descripcion:
+      "Cuando encuentres un plan que te acomode, presiona «Guardar este plan» para seguirlo desde Inicio.",
+  },
+];
 
 /** Qué plan se está mirando: el guardado o uno de los generados. Se conserva al cambiar de sección. */
 type Viendo = "guardado" | number;
@@ -126,7 +150,7 @@ function SelectorModoPlan({
   }[] = [
     {
       id: "normal",
-      titulo: "Normal",
+      titulo: "Ritmo normal",
       subtitulo: "Estándar y editable",
       plan: planNormal,
       icono: Flag,
@@ -135,8 +159,8 @@ function SelectorModoPlan({
     },
     {
       id: "cram",
-      titulo: "Full Cram",
-      subtitulo: "Intensivo 100% reglamentario",
+      titulo: "Acelerado",
+      subtitulo: "Full Cram · intensivo sin sobrecarga ni solicitudes",
       plan: planCram,
       icono: Zap,
       etiquetaTope: `${REGLAMENTO_UDP.maxCreditosRegular} cr · Verano + Titulación`,
@@ -144,8 +168,8 @@ function SelectorModoPlan({
     },
     {
       id: "mega-cram",
-      titulo: "MEGA CRAM",
-      subtitulo: "Reglamentario extremo",
+      titulo: "Máxima velocidad",
+      subtitulo: "MEGA CRAM · sobrecarga y ramos condicionales",
       plan: planMega,
       icono: Flame,
       etiquetaTope: `${REGLAMENTO_UDP.maxCreditosSobrecarga} cr · Sobrecarga + Condicional`,
@@ -224,7 +248,7 @@ function ResumenPalancas({ plan }: { plan: Plan }) {
       <summary className="flex cursor-pointer list-none items-center gap-2.5 px-5 py-3.5 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden">
         <GraduationCap aria-hidden="true" className="size-4 text-accent" />
         <span>
-          Trámites y palancas reglamentarias usadas ({palancas.length})
+          Trámites y solicitudes requeridas ({palancas.length})
           <span className="font-normal text-fg-2"> · qué debes solicitar en la EIT / UDP</span>
         </span>
         <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
@@ -1192,6 +1216,13 @@ export function Planificacion() {
           >
             <FileDown className="size-4" /> PDF
           </button>
+          <TutorialGuia
+            id="planificacion"
+            titulo="Cómo usar tu plan de carrera"
+            etiquetaBoton="Ver guía"
+            pasos={PASOS_PLANIFICACION}
+            className="!min-h-11 !bg-white/[0.16] !px-4 !text-[13.5px] !font-bold !text-white hover:!bg-white/25"
+          />
         </div>
       </section>
 

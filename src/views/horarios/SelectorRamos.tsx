@@ -218,13 +218,13 @@ export function SelectorRamos({
           </p>
         ) : null}
 
-        {/* Toggle Modo Condicional / Sobrecarga (Cram) */}
+        {/* Toggle Permitir ramos bloqueados y sobrecarga */}
         <div className="mt-2.5 rounded-2xl border border-line bg-surface-2/60 px-3 py-2">
           <Interruptor
             checked={modoCondicional}
             onChange={onToggleModoCondicional}
-            etiqueta="Modo Condicional / Sobrecarga (Cram)"
-            descripcion={`Permite incluir ramos bloqueados como condicionales y eleva el umbral visual a ${maxCreditosSobrecarga} cr.`}
+            etiqueta="Permitir ramos bloqueados y sobrecarga"
+            descripcion={`Habilita ramos con requisito pendiente (requiere solicitud) y sube el tope visual a ${maxCreditosSobrecarga} cr.`}
           />
         </div>
 
@@ -234,7 +234,11 @@ export function SelectorRamos({
             Agrega ramos del catálogo de abajo o usa <strong>Próximo sem.</strong> para comenzar.
           </p>
         ) : (
-          <ul className="mt-3 space-y-2">
+          <>
+            <p className="mt-2.5 text-[11.5px] text-fg-3">
+              Toca un ramo para fijar o excluir secciones.
+            </p>
+            <ul className="mt-2 space-y-2">
             {ramosSeleccionados.map((ramo) => {
               const color = colorDeRamo(seleccionados, ramo.codigo);
               const info = infoPorCodigo.get(ramo.codigo);
@@ -493,7 +497,8 @@ export function SelectorRamos({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          </>
         )}
       </section>
 

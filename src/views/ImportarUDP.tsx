@@ -89,7 +89,7 @@ function Tutorial() {
         <ChevronRight className="size-4 text-fg-3 transition-transform group-open:rotate-90" />
         ¿Cómo saco el Excel?
         <Insignia tono="info" className="ml-auto">
-          Tutorial con capturas: próximamente
+          Paso a paso
         </Insignia>
       </summary>
       <div className="space-y-4 border-t border-line px-4 py-4">
@@ -192,8 +192,8 @@ export function ImportarUDP() {
             valor={modo}
             onChange={setModo}
             opciones={[
-              { valor: "rapido", etiqueta: "Rápido · PDF" },
-              { valor: "avanzado", etiqueta: "Avanzado · Excel" },
+              { valor: "rapido", etiqueta: "Solo malla · PDF" },
+              { valor: "avanzado", etiqueta: "Completo · Excel" },
             ]}
           />
 

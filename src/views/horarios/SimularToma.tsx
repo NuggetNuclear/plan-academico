@@ -27,7 +27,31 @@ import {
 } from "../../core/horarios/types";
 import { toast } from "../../store/ui";
 import { Aviso, Boton, Insignia, cx } from "../../ui/primitives";
+import { TutorialGuia, type PasoTutorial } from "../../ui/TutorialGuia";
 import { colorDeRamo, resumenBloques } from "./colores";
+
+const PASOS_SIMULAR_TOMA: PasoTutorial[] = [
+  {
+    titulo: "Define tu orden de prioridad",
+    descripcion:
+      "Usa las flechas en la barra superior para poner primero los ramos más críticos o con menos secciones disponibles.",
+  },
+  {
+    titulo: "Inscribe ramo por ramo",
+    descripcion:
+      "Elige la mejor sección del ramo activo, copia su código de paquete y presiona «Inscribir» para avanzar al siguiente.",
+  },
+  {
+    titulo: "Marca «Sin cupo» si una sección se llena",
+    descripcion:
+      "Si en el portal UDP una sección se queda sin vacantes, presiona «Sin cupo» y el horario se recalculará al instante con las opciones compatibles.",
+  },
+  {
+    titulo: "Aplica tu horario final",
+    descripcion:
+      "Al inscribir todos los ramos, presiona «Aplicar a mi horario» o copia todos los códigos de paquete de una vez.",
+  },
+];
 
 interface Props {
   ramosSeleccionados: RamoOferta[];
@@ -420,16 +444,24 @@ export function SimularToma({
               Ajusta con las flechas qué ramo quieres inscribir primero en el portal.
             </p>
           </div>
-          {(Object.keys(inscritos).length > 0 || sinCupo.length > 0) && (
-            <Boton
-              variante="fantasma"
-              tamano="sm"
-              icono={<RotateCcw className="size-3.5" />}
-              onClick={reiniciarSimulacion}
-            >
-              Reiniciar simulación
-            </Boton>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <TutorialGuia
+              id="horarios-simular"
+              titulo="Cómo simular tu toma de ramos"
+              etiquetaBoton="Ver guía"
+              pasos={PASOS_SIMULAR_TOMA}
+            />
+            {(Object.keys(inscritos).length > 0 || sinCupo.length > 0) && (
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                icono={<RotateCcw className="size-3.5" />}
+                onClick={reiniciarSimulacion}
+              >
+                Reiniciar simulación
+              </Boton>
+            )}
+          </div>
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -793,7 +825,7 @@ export function SimularToma({
                           {h.metricas.puntajeGod}/100
                         </span>
                         <span className="text-fg-3">
-                          {h.metricas.ventanas}v · {h.metricas.diasConClases}d
+                          {h.metricas.ventanas} vent. · {h.metricas.diasConClases} días
                         </span>
                       </div>
                     </button>

@@ -73,7 +73,7 @@ function AvisoCierreSemestre() {
         <Flag className="size-5" />
       </span>
       <div className="flex-1">
-        <h2 className="font-bold">Cerraste el semestre {n} 🎉</h2>
+        <h2 className="font-bold">Cerraste el semestre {n}</h2>
         <p className="text-[13px] text-fg-2">Todos tus ramos tienen nota final. ¿Pasas al semestre {n + 1}? Tu plan se recalcula solo.</p>
       </div>
       <div className="flex gap-2">
@@ -103,11 +103,11 @@ function Checklist() {
   const { st } = ctx;
   const eximidos = idsInglesEximidos(ctx);
   const pasos = [
-    { hecho: st.prefs.wizardHecho, titulo: "Completa tus datos", texto: "Semestre actual, inglés y congelaciones.", accion: "Abrir asistente", fn: () => setWizard(true) },
+    { hecho: st.prefs.wizardHecho, titulo: "Completa tus datos", texto: "Semestre actual, inglés y congelaciones.", accion: "Configurar mi semestre", fn: () => setWizard(true) },
     {
       hecho: st.semestreActual <= 1 || Object.keys(st.marcas).some((id) => !eximidos.has(id)) || st.periodos.some((p) => p.ramos.some((e) => e.notaFinal !== null)),
       titulo: "Marca tu malla",
-      texto: "Lo que ya aprobaste. Usa «Marcar semestres completos» para ir rápido.",
+      texto: "Sube tu reporte UDP o marca lo que ya aprobaste en tu malla.",
       accion: "Ir a Mi malla",
       fn: () => irA("malla"),
     },
@@ -263,11 +263,11 @@ function Destacada({ onRegistrar }: { onRegistrar: AbrirRegistro }) {
   } else {
     etiqueta = "Para empezar";
     titulo = "Carga lo que ya cursaste";
-    subtitulo = <>Importa tu avance desde la UDP o márcalo a mano en tu malla. No necesitas cuenta: todo queda en este navegador.</>;
+    subtitulo = <>Sube tu Avance curricular (PDF) o Trabajo académico (Excel) de la UDP, o marca tus ramos a mano. Todo se guarda en este navegador.</>;
     acciones = (
       <>
         <button type="button" className={boton} onClick={() => setImportar(true)}>
-          <Upload className="size-4" /> Importar avance
+          <Upload className="size-4" /> Importar desde portal UDP
         </button>
         <button type="button" className={secundario} onClick={() => irA("malla")}>
           Marcar a mano
@@ -594,19 +594,19 @@ function SituacionUDP() {
     <>
       <div className="mb-4 grid gap-2 sm:grid-cols-3">
         <Contador
-          causal="a"
+          causal="a · doble reprobación"
           valor={`${s.dosVeces.length} de 3`}
           tono={tono("a")}
           detalle={s.dosVeces.length ? `reprobadas dos veces: ${listaNombres(ctx, s.dosVeces)}` : "asignaturas reprobadas dos veces"}
         />
         <Contador
-          causal="b"
+          causal="b · triple reprobación"
           valor={`${s.masReprobada?.veces ?? 0} de 3`}
           tono={tono("b")}
           detalle={s.masReprobada ? `reprobaciones de ${nombreHistorial(ctx, s.masReprobada.clave)}` : "reprobaciones de un mismo ramo"}
         />
         <Contador
-          causal="c"
+          causal="c · rendimiento (2 sem.)"
           valor={ultimaC ? `${Math.round(ultimaC.porcentaje)}%` : "—"}
           tono={tono("c")}
           detalle={ultimaC ? `reprobado en ${ultimaC.considerados.map((x) => "S" + x).join(" y ")} (${ultimaC.reprobadas} de ${ultimaC.cursadas}; límite 50%)` : "se evalúa desde tu segundo semestre"}

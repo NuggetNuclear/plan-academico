@@ -53,6 +53,7 @@ import { agregarRamoAPeriodo, obtenerPeriodo } from "../store/mutaciones";
 import { escribirLocal, leerLocal, pedirTexto, toast, useUI } from "../store/ui";
 import { Popover } from "../ui/overlays";
 import { Aviso, Boton, Insignia, Interruptor, Segmentado, Vacio, cx } from "../ui/primitives";
+import { TutorialGuia, type PasoTutorial } from "../ui/TutorialGuia";
 import { GrillaHorario } from "./horarios/GrillaHorario";
 import { HorarioActual } from "./horarios/HorarioActual";
 import { PanelResumen } from "./horarios/PanelResumen";
@@ -63,11 +64,40 @@ const KEY_ESTADO = "notas.v1.horarios.estado";
 const KEY_FAVS = "notas.v1.horarios.favs";
 const KEY_CUSTOM = "notas.v1.horarios.ofertaCustom";
 
+const PASOS_HORARIOS_ARMAR: PasoTutorial[] = [
+  {
+    titulo: "Elige tus ramos",
+    descripcion:
+      "Busca tus asignaturas en el panel de la izquierda o usa «Próximo sem.» para cargar automáticamente las que te corresponden según tu malla.",
+  },
+  {
+    titulo: "Explora combinaciones sin topes",
+    descripcion:
+      "En modo Automático ordenamos los mejores horarios posibles. Usa las flechas para comparar opciones y los botones rápidos (como Viernes libre o Sin 08:30) para filtrar.",
+  },
+  {
+    titulo: "Bloquea horas o fija secciones",
+    descripcion:
+      "Toca cualquier bloque libre en la grilla para bloquear esa hora, o expande un ramo a la izquierda para fijar un profesor o excluir una sección.",
+  },
+  {
+    titulo: "Guarda o copia tus paquetes",
+    descripcion:
+      "Copia los códigos de paquete para pegarlos en el portal UDP, o presiona «Llevar a Notas» para guardarlo como tu semestre actual.",
+  },
+];
+
+const DESCRIPCION_MODO: Record<"auto" | "manual" | "simular", string> = {
+  auto: "Elige tus ramos a la izquierda y recorre combinaciones sin topes ordenadas según tus preferencias.",
+  manual: "Expande cada ramo a la izquierda para elegir manualmente la sección que prefieras.",
+  simular: "Practica tu inscripción paso a paso: si una sección se llena en el portal, márcala «Sin cupo» para recalcular al instante.",
+};
+
 const PRESETS_RAPIDOS_UI: { id: PresetGod; etiqueta: string; descripcion: string; icono: LucideIcon }[] = [
   { id: "optimoGod", etiqueta: "Óptimo", descripcion: "Minimiza ventanas, días en campus y bloques extremos", icono: Zap },
   { id: "menosDias", etiqueta: "Menos días", descripcion: "Compacta en la menor cantidad de días en campus", icono: CalendarRange },
   { id: "viernesLibre", etiqueta: "Viernes libre", descripcion: "Bloquea todos los bloques del viernes", icono: CalendarOff },
-  { id: "sinBloqueA", etiqueta: "Sin bloque A", descripcion: "Evita clases a las 08:30", icono: Clock },
+  { id: "sinBloqueA", etiqueta: "Sin 08:30 (Bloque A)", descripcion: "Evita clases a las 08:30", icono: Clock },
   { id: "soloManana", etiqueta: "Solo mañana", descripcion: "Solo bloques A–D (08:30 a 14:20)", icono: Sun },
 ];
 
@@ -695,6 +725,14 @@ export function Horarios() {
               Volver a 2026-1
             </Boton>
           )}
+          {seccionHorarios === "armar" && modo !== "simular" && (
+            <TutorialGuia
+              id="horarios-armar"
+              titulo="Cómo armar tu horario"
+              etiquetaBoton="Ver guía"
+              pasos={PASOS_HORARIOS_ARMAR}
+            />
+          )}
           <Boton
             variante="secundario"
             tamano="sm"
@@ -1126,7 +1164,7 @@ export function Horarios() {
                             checked={filtros.soloVacantesCarrera}
                             onChange={(v) => setFiltros((f) => ({ ...f, soloVacantesCarrera: v }))}
                             etiqueta="Solo vacantes de carrera"
-                            descripcion="Oculta paquetes duplicados de Vacantes FG"
+                            descripcion="Oculta secciones duplicadas de Formación General"
                           />
 
                           <Interruptor
@@ -1208,6 +1246,9 @@ export function Horarios() {
                     </div>
                   )}
                 </div>
+
+                {/* Explicación breve del modo activo */}
+                <p className="text-[12.5px] text-fg-2">{DESCRIPCION_MODO[modo]}</p>
 
                 {/* Presets rápidos (1-click, PC + móvil) */}
                 <div

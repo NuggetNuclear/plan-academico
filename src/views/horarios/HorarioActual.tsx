@@ -324,7 +324,7 @@ export function HorarioActual({
                     ) : (
                       <p className="mt-0.5 text-[11.5px] text-fg-3">
                         {opciones.length > 0
-                          ? "Sin sección asignada aún."
+                          ? "Elige tu sección a la derecha para ver este ramo en la grilla."
                           : "Este ramo no figura en la oferta académica cargada."}
                       </p>
                     )}

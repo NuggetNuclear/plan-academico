@@ -389,9 +389,17 @@ export function Malla() {
                 Toca un ramo para marcarlo como aprobado o cursando. <span className="hidden md:inline">Pasa el mouse sobre uno para ver qué necesita y qué te abre.</span>
               </p>
             </div>
-            <Boton tamano="sm" icono={<FileDown className="size-4" />} onClick={() => setExportando(true)}>
-              Exportar PDF
-            </Boton>
+            <div className="flex flex-wrap items-center gap-2">
+              <Boton tamano="sm" variante="suave" icono={<FileUp className="size-4" />} onClick={() => useUI.getState().setImportar(true)}>
+                Importar desde UDP
+              </Boton>
+              <Boton tamano="sm" icono={<CheckCheck className="size-4" />} onClick={marcarHasta}>
+                Marcar semestres completos
+              </Boton>
+              <Boton tamano="sm" icono={<FileDown className="size-4" />} onClick={() => setExportando(true)}>
+                Exportar PDF
+              </Boton>
+            </div>
           </div>
 
           {puedeTomar > 0 && (
@@ -466,17 +474,11 @@ export function Malla() {
           <details className="group rounded-2xl bg-surface-2">
             <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden">
               <Settings2 aria-hidden="true" className="size-4 text-fg-3" /> Más opciones
-              <span className="font-normal text-fg-3">· importar, marcar rápido, ruta crítica</span>
+              <span className="font-normal text-fg-3">· marcado rápido, ruta crítica, mostrar notas</span>
               <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
             </summary>
             <div className="space-y-4 px-4 pb-4">
               <div className="flex flex-wrap gap-2">
-                <Boton tamano="sm" variante="suave" icono={<FileUp className="size-4" />} onClick={() => useUI.getState().setImportar(true)}>
-                  Importar avance desde la UDP
-                </Boton>
-                <Boton tamano="sm" icono={<CheckCheck className="size-4" />} onClick={marcarHasta}>
-                  Marcar semestres completos
-                </Boton>
                 <Boton tamano="sm" variante={verCritica ? "suave" : "secundario"} icono={<Route className="size-4" />} onClick={() => setVerCritica((v) => !v)} aria-pressed={verCritica}>
                   {verCritica ? "Ocultar ruta crítica" : "Ver ruta crítica"}
                 </Boton>

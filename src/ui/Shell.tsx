@@ -47,12 +47,12 @@ interface ItemNav {
 export const NAV: ItemNav[] = [
   { vista: "inicio", titulo: "Inicio", corto: "Inicio", icono: Home, descripcion: "Lo que viene, tu avance y tu situación académica" },
   { vista: "notas", titulo: "Notas", corto: "Notas", icono: NotebookPen, descripcion: "Registra notas y configura las evaluaciones de cada ramo" },
-  { vista: "horarios", titulo: "Horarios", corto: "Horarios", icono: CalendarClock, descripcion: "Genera horarios sin topes para tu toma de ramos UDP" },
+  { vista: "horarios", titulo: "Horarios", corto: "Horarios", icono: CalendarClock, descripcion: "Arma tu horario sin topes y simula tu toma de ramos" },
   { vista: "agenda", titulo: "Agenda", corto: "Agenda", icono: CalendarDays, descripcion: "Tus evaluaciones por fecha y exportación al calendario" },
   { vista: "malla", titulo: "Mi malla", corto: "Malla", icono: Grid3x3, descripcion: "Marca lo que aprobaste y lo que cursas" },
   { vista: "planificacion", titulo: "Plan de carrera", corto: "Plan", icono: CalendarRange, descripcion: "El resto de tu carrera, semestre a semestre" },
   { vista: "simulaciones", titulo: "Simulaciones", corto: "Simular", icono: FlaskConical, descripcion: "Prueba notas y PPA sin tocar tus registros" },
-  { vista: "estadisticas", titulo: "Estadísticas", corto: "Stats", icono: BarChart3, descripcion: "Evolución del PPA y distribución de notas" },
+  { vista: "estadisticas", titulo: "Estadísticas", corto: "Estad.", icono: BarChart3, descripcion: "Evolución del PPA y distribución de notas" },
   { vista: "configuracion", titulo: "Configuración", corto: "Ajustes", icono: Settings, descripcion: "Datos académicos, importar y respaldar, apariencia" },
   { vista: "ayuda", titulo: "Ayuda", corto: "Ayuda", icono: CircleHelp, descripcion: "Cómo funciona y reglas de tu carrera" },
 ];
@@ -88,8 +88,8 @@ function Marca({ compacta }: { compacta?: boolean }) {
       </span>
       {!compacta && (
         <span className="leading-tight">
-          <span className="block text-[16px] font-extrabold tracking-tight">Notas</span>
-          <span className="block text-[11px] font-semibold text-fg-3">Planner académico</span>
+          <span className="block text-[16px] font-extrabold tracking-tight">Mi Carrera</span>
+          <span className="block text-[11px] font-semibold text-fg-3">Planner UDP</span>
         </span>
       )}
     </div>
@@ -407,7 +407,10 @@ function SelectorMalla() {
         className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-2.5 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60 sm:px-3"
       >
         <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="max-w-[110px] truncate sm:max-w-none">{actual.nombreCorto}</span>
+        <span className="max-w-[110px] truncate sm:max-w-none">
+          <span className="hidden sm:inline">Malla: </span>
+          {actual.nombreCorto}
+        </span>
         <ChevronDown aria-hidden="true" className={cx("size-3.5 shrink-0 transition-transform", abierto && "rotate-180")} />
       </button>
       <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={296}>
@@ -468,6 +471,7 @@ function Encabezado() {
         </div>
         <div className="min-w-0 flex-1 pl-1.5 lg:pl-0">
           <h1 className="break-words text-lg leading-tight font-extrabold tracking-tight sm:text-2xl">{itemDe(vista).titulo}</h1>
+          <p className="mt-0.5 hidden truncate text-[12.5px] font-medium text-fg-2 sm:block">{itemDe(vista).descripcion}</p>
           <div className="mt-1.5 hidden flex-wrap items-center gap-2 md:flex">
             {malla && (
               <span className={PILDORA}>

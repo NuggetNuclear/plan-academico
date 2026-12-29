@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { calcularPPA, idsReprobandoCurso, ppaConEnCurso, resumenCreditos } from "../core/academic";
 import { NOTA_APROB, fmtNota } from "../core/format";
 import { useApp, useCtx } from "../store/app";
+import { useUI } from "../store/ui";
 import { CampoNumero } from "../ui/CampoNumero";
 import { PanelPestana, Pestanas, Tarjeta, cx } from "../ui/primitives";
 import { PlanificacionNotas, type EscenarioNotas } from "./notas/PlanificacionNotas";
@@ -26,6 +27,7 @@ const arriba = (x: number, decimales: number) => Math.ceil(x * 10 ** decimales -
 function SimuladorPPA() {
   const ctx = useCtx();
   const mutar = useApp((s) => s.mutar);
+  const irA = useUI((s) => s.irA);
   const nota = useBorrador((s) => s.nota);
   const setNota = (n: number) => useBorrador.setState({ nota: n });
   const { ppa, creditos } = calcularPPA(ctx);
@@ -78,15 +80,22 @@ function SimuladorPPA() {
             <span>7,0</span>
           </div>
           <p className="mt-2 text-[12.5px] text-fg-2">
-            {enCurso === 0
-              ? "Marca ramos como Cursando para simular."
-              : necesaria4 === null
-                ? ""
-                : necesaria4 <= 1
-                  ? "✓ Con cualquier nota quedas sobre 4,0 de PPA."
-                  : necesaria4 > 7
-                    ? "Este semestre no alcanza para llegar a 4,0 de PPA."
-                    : `Necesitas al menos ${fmtNota(arriba(necesaria4, 1))} este semestre para quedar con PPA 4,0.`}
+            {enCurso === 0 ? (
+              <>
+                Marca ramos como Cursando para simular.{" "}
+                <button type="button" onClick={() => irA("malla")} className="font-bold text-accent hover:underline">
+                  Ir a Mi malla
+                </button>
+              </>
+            ) : necesaria4 === null ? (
+              ""
+            ) : necesaria4 <= 1 ? (
+              "Con cualquier nota quedas sobre 4,0 de PPA."
+            ) : necesaria4 > 7 ? (
+              "Este semestre no alcanza para llegar a 4,0 de PPA."
+            ) : (
+              `Necesitas al menos ${fmtNota(arriba(necesaria4, 1))} este semestre para quedar con PPA 4,0.`
+            )}
           </p>
         </div>
         <div className="rounded-2xl bg-surface-2 p-4">

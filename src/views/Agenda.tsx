@@ -240,7 +240,7 @@ export function Agenda() {
             {ramos.map(([uid, nombre]) => <option key={uid} value={uid}>{nombre}</option>)}
           </select>
         </div>
-        {vista === "lista" && <Interruptor checked={rendidas} onChange={setRendidas} etiqueta="Mostrar registradas" />}
+        {vista === "lista" && <Interruptor checked={rendidas} onChange={setRendidas} etiqueta="Mostrar ya rendidas" />}
         <Boton icono={<CalendarPlus className="size-4" />} onClick={exportar}>Exportar al calendario</Boton>
       </div>
 
@@ -248,7 +248,7 @@ export function Agenda() {
       {vista === "lista" && atrasadas.length + proximas.length + registradas.length === 0 && (
         <p role="status" className="card p-6 text-center text-[14px] text-fg-2">
           {filtroValido ? "Este ramo no tiene evaluaciones pendientes con fecha." : "No tienes evaluaciones pendientes con fecha."}
-          {!rendidas && " Activa «Mostrar registradas» para ver las anteriores."}
+          {!rendidas && " Activa «Mostrar ya rendidas» para ver las anteriores."}
         </p>
       )}
       {vista === "lista" && (

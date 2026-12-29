@@ -20,7 +20,7 @@ import { agregarRamoAPeriodo, eliminarPeriodo, obtenerPeriodo, periodoPorClave }
 import { confirmar, pedirTexto, toast, useUI } from "../store/ui";
 import { CampoNumero } from "../ui/CampoNumero";
 import { CabeceraModal, Modal, OpcionMenu, PieModal, Popover } from "../ui/overlays";
-import { Boton, BotonIcono, cx } from "../ui/primitives";
+import { Boton, cx } from "../ui/primitives";
 import { RegistroNota, type SeleccionNota } from "./notas/RegistroNota";
 import { RamoCard } from "./notas/RamoCard";
 
@@ -325,17 +325,17 @@ function RegistroNotas() {
           {periodo?.ventana && <p className="mt-0.5 text-[12.5px] text-fg-3">{/^ventana/i.test(periodo.ventana) ? periodo.ventana : `Ventana de inscripción ${periodo.ventana}`}</p>}
         </div>
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          <BotonIcono ref={refMenu} etiqueta="Más opciones" aria-expanded={menu} aria-haspopup="dialog" className="border border-line-strong" onClick={() => setMenu((v) => !v)}>
-            <MoreHorizontal className="size-5" />
-          </BotonIcono>
+          <Boton ref={refMenu} variante="secundario" tamano="sm" icono={<MoreHorizontal className="size-4" />} aria-expanded={menu} aria-haspopup="dialog" onClick={() => setMenu((v) => !v)}>
+            Opciones
+          </Boton>
           <Popover ancla={refMenu} abierto={menu} onCerrar={() => setMenu(false)} ancho={260}>
             <OpcionMenu icono={<CalendarClock />} onClick={opcion(() => irA("horarios"))} descripcion="Arma tu horario sin topes con la oferta 2026-1">Toma de ramos (Horarios)</OpcionMenu>
             <OpcionMenu icono={<Calculator />} onClick={opcion(() => setModalEscala(true))} descripcion="Convierte puntaje en nota">Escala de notas</OpcionMenu>
             <OpcionMenu icono={<CalendarDays />} onClick={opcion(() => irA("agenda"))} descripcion="Tus evaluaciones por fecha y exportación al calendario">Ver agenda</OpcionMenu>
             <OpcionMenu icono={<FileDown />} onClick={opcion(exportarPDF)} descripcion="Todas tus notas finales y PPA">Exportar PDF</OpcionMenu>
-            <OpcionMenu icono={<FolderPlus />} onClick={opcion(() => setModalPeriodo(true))} descripcion="Semestre pasado, verano o convalidaciones">Crear periodo</OpcionMenu>
+            <OpcionMenu icono={<FolderPlus />} onClick={opcion(() => setModalPeriodo(true))} descripcion="Semestre pasado, verano o convalidaciones">Agregar semestre / verano</OpcionMenu>
             {periodo?.tipo === "regular" && (
-              <OpcionMenu icono={<Ticket />} onClick={opcion(editarVentana)} descripcion={periodo.ventana ? `Ahora: ${periodo.ventana}` : "Para recordar cuándo inscribes"}>Ventana de inscripción</OpcionMenu>
+              <OpcionMenu icono={<Ticket />} onClick={opcion(editarVentana)} descripcion={periodo.ventana ? `Ahora: ${periodo.ventana}` : "Anota tu código de inscripción (ej. A5)"}>Horario de toma (ventana)</OpcionMenu>
             )}
             {periodo && !esPeriodoActual(ctx.st, periodo) && (
               <OpcionMenu icono={<Trash2 />} peligro onClick={opcion(eliminarEstePeriodo)}>Eliminar {nombrePeriodo(periodo, verano)}</OpcionMenu>
@@ -352,6 +352,11 @@ function RegistroNotas() {
       {periodo && (
         <section aria-labelledby="titulo-ramos" className="space-y-4">
           <h2 id="titulo-ramos" className="sr-only">Ramos de {nombrePeriodo(periodo, verano)}</h2>
+          {periodo.ramos.length > 0 && (
+            <p className="text-[12.5px] text-fg-3">
+              Toca un ramo para registrar notas, ver qué nota necesitas o editar sus ponderaciones.
+            </p>
+          )}
           {muchos && (
             <div className="relative">
               <label className="sr-only" htmlFor="filtrar-ramos">Buscar en mis ramos</label>
