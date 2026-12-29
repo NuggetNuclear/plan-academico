@@ -94,6 +94,7 @@ export interface Congelacion {
 }
 
 export type ModoPractica = "carga" | "sobrecupo" | "verano" | "quitar";
+export type CierrePracticaVerano = "antes_febrero" | "febrero_o_despues";
 export type TipoSemestrePlan = "cursando" | "futuro" | "verano" | "overflow";
 
 export interface PlanGuardado {
@@ -136,6 +137,8 @@ export interface PlannerState {
   /** Semestres tras los cuales la UDP aceptó tu permanencia estando en causal de eliminación. */
   permanenciasUDP: number[];
   modoPractica: ModoPractica;
+  /** Cuándo termina la práctica de verano (afecta si CIT-2206 se habilita al semestre siguiente o un semestre después). */
+  cierrePracticaVerano?: CierrePracticaVerano;
   planFijado: PlanGuardado | null;
   prefs: Preferencias;
 }
@@ -154,6 +157,7 @@ export function estadoInicial(): PlannerState {
     alias: {},
     permanenciasUDP: [],
     modoPractica: "carga",
+    cierrePracticaVerano: "antes_febrero",
     planFijado: null,
     prefs: {
       marcadoRapido: false,
@@ -252,6 +256,7 @@ export function normalizarEstado(raw: unknown): PlannerState {
     modoPractica: (["carga", "sobrecupo", "verano", "quitar"] as const).includes(r.modoPractica as never)
       ? (r.modoPractica as PlannerState["modoPractica"])
       : "carga",
+    cierrePracticaVerano: r.cierrePracticaVerano === "febrero_o_despues" ? "febrero_o_despues" : "antes_febrero",
     // Sin ErrorBoundary: un plan corrupto en un respaldo rompería Inicio y Planificación en cada carga.
     planFijado: planValido(r.planFijado) ? r.planFijado : null,
     prefs: {

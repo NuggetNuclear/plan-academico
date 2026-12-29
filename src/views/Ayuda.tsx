@@ -163,7 +163,7 @@ export function Ayuda() {
                   <strong>Opciones adicionales EIT:</strong> una de las dos prácticas puede reemplazarse por una <strong>Práctica en Investigación</strong> con un académico EIT (200 h / 6 semanas). También es posible cursar ambas prácticas en un mismo semestre si cumples todos los requisitos y plazos.
                 </li>
                 <li>
-                  <strong>Plazos clave:</strong> las solicitudes se envían al menos 1 semana antes de iniciar (cierre habitual de verano aprox. mediados de enero). Para inscribir <strong>Gestión Organizacional</strong>, el informe de Práctica I debe estar aprobado antes del cierre del semestre anterior.
+                  <strong>Plazos clave y Gestión Organizacional (CIT-2206):</strong> las solicitudes de práctica se envían al menos 1 semana antes de iniciar (cierre habitual de verano aprox. mediados de enero). Si haces Práctica I en verano, solo puedes inscribir <strong>Gestión Organizacional</strong> el semestre inmediatamente siguiente si la práctica <strong>termina dentro de febrero</strong> y entregas el informe a más tardar el <strong>1 de marzo</strong> (con práctica aprobada y sin deuda); si termina después de febrero, se corre al semestre siguiente. Además, <strong>no se puede tomar Gestión Organizacional con Práctica I condicional</strong> (adeudando 1 ramo de S1–S4). <span className="text-fg-3">Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).</span>
                 </li>
                 <li>En Planificación eliges si la práctica cuenta en tu carga, va en sobrecupo, en un {(ctx.cur.malla.periodoVerano ?? "verano").toLowerCase()} o fuera del plan.</li>
               </ul>
@@ -256,7 +256,7 @@ export function Ayuda() {
           </div>
 
           <p className="text-[12px] text-fg-3">
-            <strong>Fuentes oficiales consultadas:</strong> Reglamento de Estudiantes de Pregrado UDP (Res. Rectoría N° 07/2023, Arts. 16, 38–40 y 47), Reglamento Facultad de Ingeniería y Ciencias UDP, Guía y Charla de Prácticas Profesionales EIT (2025), Descriptores CIT-4300 / CIT-4301 (2026), Reglamento y Charla de Titulación EIT (2026), y Normativa de Cursos Intensivos de Verano DEGE UDP.
+            <strong>Fuentes oficiales consultadas:</strong> Reglamento de Estudiantes de Pregrado UDP (Res. Rectoría N° 07/2023, Arts. 16, 38–40 y 47), Reglamento Facultad de Ingeniería y Ciencias UDP, Guía y Charla de Prácticas Profesionales EIT (2025), Comunicado Prácticas EIT 2025-2 (Gestión Organizacional), Descriptores CIT-4300 / CIT-4301 (2026), Reglamento y Charla de Titulación EIT (2026), y Normativa de Cursos Intensivos de Verano DEGE UDP.
           </p>
 
           <Aviso tono="acento" icono={<Lightbulb />}>

@@ -13,7 +13,8 @@ export type TipoPalanca =
   | "titulacion-paralelo"
   | "condicional"
   | "verano-practica"
-  | "verano-dege";
+  | "verano-dege"
+  | "practica-verano-tardia";
 
 export interface PalancaPlan {
   tipo: TipoPalanca;
@@ -223,6 +224,10 @@ function generarPlan(
     });
   }
   const practicasVerano = new Set(modo === "verano" ? [...pendientes].filter((id) => map[id]?.reglaPractica) : []);
+  const cierreTardioVerano = st.cierrePracticaVerano === "febrero_o_despues";
+  const habilitadoDesde = new Map<string, number>();
+  const reqDisponible = (reqId: string, sem: number) =>
+    completados.has(reqId) && sem >= (habilitadoDesde.get(reqId) ?? 0);
   let prioridadDeuda = new Set<string>();
 
   const ubicarPracticasVerano = (numeroPrevio: number) => {
@@ -231,13 +236,44 @@ function generarPlan(
       const ramo = map[id];
       const ev = evaluarReglaPractica(ramo, completados);
       if (!ev.ok || ev.deuda.some((d) => practicasVerano.has(d))) return;
-      semestres.push({ numero: numeroPrevio, ramos: [ramo], creditos: ramo.creditos, tipo: "verano" });
+      const palancas: PalancaPlan[] = [];
+      if (id === "CIT-4000" && (cierreTardioVerano || ev.deuda.length > 0)) {
+        habilitadoDesde.set("CIT-4000", numeroPrevio + 2);
+        const dependientes = (cur.desbloquea["CIT-4000"] ?? []).filter((d) => pendientes.has(d));
+        if (dependientes.length > 0) {
+          const porDeuda = ev.deuda.length > 0;
+          palancas.push({
+            tipo: "practica-verano-tardia",
+            etiqueta: porDeuda ? "Práctica I condicional · pospone CIT-2206" : "Cierre después de febrero",
+            detalle: porDeuda
+              ? `Con ${nombreRamo(ctx, id)} condicional (con ramo adeudado) no se puede tomar ${listaNombres(ctx, dependientes)} al semestre siguiente; se pospone al semestre ${numeroPrevio + 2}.`
+              : `Como ${nombreRamo(ctx, id)} termina después de febrero (sin informe ≤ 1 mar), ${listaNombres(ctx, dependientes)} se pospone al semestre ${numeroPrevio + 2}.`,
+            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): CIT-2206 solo se habilita al semestre inmediato si Práctica I termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
+            semestre: numeroPrevio,
+            ramoId: id,
+            relacionados: dependientes,
+          });
+        }
+      }
+      semestres.push({
+        numero: numeroPrevio,
+        ramos: [ramo],
+        creditos: ramo.creditos,
+        tipo: "verano",
+        ...(palancas.length > 0 ? { palancas } : {}),
+      });
       pendientes.delete(id);
       completados.add(id);
       ev.deuda.forEach((d) => prioridadDeuda.add(d));
     });
   };
-  ubicarPracticasVerano(st.semestreActual);
+  if (actuales.length > 0) {
+    ubicarPracticasVerano(st.semestreActual);
+  } else if (completados.size > 0 && st.semestreActual > 1) {
+    ubicarPracticasVerano(st.semestreActual - 1);
+  } else {
+    ubicarPracticasVerano(st.semestreActual);
+  }
 
   const profundidad = profundidades(cur, pendientes, practicasVerano);
   let credPend = 0;
@@ -284,12 +320,12 @@ function generarPlan(
     pendientes.forEach((id) => {
       const r = map[id];
       if (!r || practicasVerano.has(id)) return;
-      if (!r.req.every((x) => completados.has(x))) return;
+      if (!r.req.every((x) => reqDisponible(x, numSem))) return;
       if (!evaluarReglaPractica(r, completados).ok) return;
       const paralelosOk = ramosEnParalelo(r, completados).every((cid) => {
         if (completados.has(cid)) return true;
         const co = map[cid];
-        return !!co && pendientes.has(cid) && co.req.every((x) => completados.has(x));
+        return !!co && pendientes.has(cid) && co.req.every((x) => reqDisponible(x, numSem));
       });
       if (paralelosOk) disponibles.push(r);
     });
@@ -332,7 +368,7 @@ function generarPlan(
         if (completados.has(c.id) || idsSem.has(c.id) || visitados.has(c.id)) return true;
         visitados.add(c.id);
         if (!pendientes.has(c.id)) return false;
-        if (!c.req.every((x) => completados.has(x))) return false;
+        if (!c.req.every((x) => reqDisponible(x, numSem))) return false;
         if (!evaluarReglaPractica(c, completados).ok) return false;
         bloque.push(c);
         return ramosEnParalelo(c, completados).every((cid) => completados.has(cid) || idsSem.has(cid) || (!!map[cid] && agregar(map[cid])));
@@ -655,6 +691,8 @@ function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverrid
     if (s.tipo === "futuro" && creditosCarga(ctx, s.ramos) > mc) return false;
   }
   const antes = baseCompletados(ctx, reprobadosOverride);
+  const cierreTardioVerano = ctx.st.cierrePracticaVerano === "febrero_o_despues";
+  const habilitadoDesde = new Map<string, number>();
   const periodos = semestres.filter((s) => s.tipo === "futuro" || s.tipo === "verano").sort((a, b) => ordenSem(a) - ordenSem(b));
   for (let i = 0; i < periodos.length;) {
     const inicio = i;
@@ -664,9 +702,18 @@ function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverrid
       const mismo = p.tipo === "futuro" ? new Set(p.ramos.map((r) => r.id)) : new Set<string>();
       for (const r of p.ramos) {
         if (!cumpleRequisitos(r, antes, mismo)) return false;
+        if (p.tipo === "futuro" && r.req.some((reqId) => p.numero < (habilitadoDesde.get(reqId) ?? 0))) return false;
       }
     }
-    for (let j = inicio; j < i; j++) periodos[j].ramos.forEach((r) => antes.add(r.id));
+    for (let j = inicio; j < i; j++) {
+      const p = periodos[j];
+      p.ramos.forEach((r) => {
+        antes.add(r.id);
+        if (cierreTardioVerano && p.tipo === "verano" && r.id === "CIT-4000") {
+          habilitadoDesde.set("CIT-4000", p.numero + 2);
+        }
+      });
+    }
   }
   return planRespetaPracticas(ctx, semestres, reprobadosOverride);
 }
@@ -1025,6 +1072,11 @@ function generarPlanIntensivo(
     });
   }
 
+  const cierreTardioVerano = st.cierrePracticaVerano === "febrero_o_despues";
+  const habilitadoDesde = new Map<string, number>();
+  const reqDisponible = (reqId: string, sem: number) =>
+    completados.has(reqId) && sem >= (habilitadoDesde.get(reqId) ?? 0);
+
   /**
    * Planifica un periodo de verano tras `numeroPrevio`:
    * - Prácticas/Pasantías sin deuda (200 h, 0 semestres regulares).
@@ -1050,6 +1102,21 @@ function generarPlanIntensivo(
         semestre: numeroPrevio,
         ramoId: r.id,
       });
+      if (r.id === "CIT-4000" && cierreTardioVerano) {
+        habilitadoDesde.set("CIT-4000", numeroPrevio + 2);
+        const dependientes = (cur.desbloquea["CIT-4000"] ?? []).filter((d) => pendientes.has(d));
+        if (dependientes.length > 0) {
+          palancasVerano.push({
+            tipo: "practica-verano-tardia",
+            etiqueta: "Cierre después de febrero",
+            detalle: `Como ${nombreRamo(ctx, r.id)} termina después de febrero (sin informe ≤ 1 mar), ${listaNombres(ctx, dependientes)} se pospone al semestre ${numeroPrevio + 2}.`,
+            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): Gestión Organizacional (CIT-2206) solo se habilita al semestre inmediato si Práctica I termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
+            semestre: numeroPrevio,
+            ramoId: r.id,
+            relacionados: dependientes,
+          });
+        }
+      }
     }
 
     // 2. Máx. 1 curso intensivo DEGE (CFG o Inglés, 5 cr.) por verano.
@@ -1124,7 +1191,7 @@ function generarPlanIntensivo(
     pendientes.forEach((id) => {
       const r = map[id];
       if (!r || r.reglaPractica || r.viasTitulacion?.length) return;
-      if (r.req.every((x) => completados.has(x))) disponibles.push(r);
+      if (r.req.every((x) => reqDisponible(x, numSem))) disponibles.push(r);
     });
 
     disponibles.sort(
@@ -1186,8 +1253,10 @@ function generarPlanIntensivo(
         if (idsSem.has(id)) return;
         const c = map[id];
         if (!c || c.reglaPractica || c.viasTitulacion?.length || esFlexible(c) || esIngles(cur, c)) return;
-        const faltan = c.req.filter((x) => !completados.has(x));
+        const faltan = c.req.filter((x) => !reqDisponible(x, numSem));
         if (faltan.length === 0) return;
+        // Regla EIT: NO se puede tomar Gestión Organizacional (CIT-2206) en paralelo con Práctica I (CIT-4000), menos aún si es condicional.
+        if (faltan.includes("CIT-4000")) return;
         // Correquisito estricto de 1 salto: cada prerrequisito faltante se cursa ESTE mismo semestre y no es condicional.
         if (!faltan.every((x) => idsSem.has(x) && !condicionalesSem.has(x))) return;
         // Solo cuellos de botella reales en la cadena (profundidad >= 2).

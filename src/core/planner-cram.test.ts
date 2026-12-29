@@ -8,6 +8,7 @@ import {
   generarPlanesIntensivos,
   generarPlanMegaCram,
   idsPendientes,
+  puedeMoverRamo,
   type Plan,
 } from "./planner";
 import { estadoInicial, type PlannerState } from "./state";
@@ -238,5 +239,113 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     const evOk = evaluarReglaTitulacion(cur, hasta10Con2Pendientes, "CIT4011");
     expect(evOk.ok).toBe(true);
     expect(evOk.faltan.sort()).toEqual(["CIT-33XY", "CIT-34XY"]);
+  });
+
+  it("práctica de verano dentro de febrero habilita CIT-2206 de inmediato; después de febrero la corre 1 semestre (Normal, Full Cram y MEGA CRAM)", () => {
+    const marcas: Record<string, number> = {};
+    // Todo S1-S6 aprobado salvo CIT-4000: CIT-4000 se hace en Verano 6 antes de entrar a S7,
+    // donde CIT-2206 (Gestión Organizacional) corresponde directamente en S7.
+    malla2020.ramos
+      .filter((r) => r.semestre <= 6 && r.id !== "CIT-4000")
+      .forEach((r) => (marcas[r.id] = r.semestre));
+
+    const semDe = (plan: Plan, id: string) =>
+      plan.semestres.find((s) => s.ramos.some((r) => r.id === id))!;
+
+    // 1. Modo Normal con modoPractica = "verano"
+    const ctxAntesNormal = ctxDe(malla2020, {
+      semestreActual: 7,
+      marcas,
+      modoPractica: "verano",
+      cierrePracticaVerano: "antes_febrero",
+    });
+    const planAntesNormal = generarPlanes(ctxAntesNormal)[0];
+    const verAntesN = semDe(planAntesNormal, "CIT-4000");
+    const gesAntesN = semDe(planAntesNormal, "CIT-2206");
+    expect(verAntesN.tipo).toBe("verano");
+    expect(gesAntesN.numero).toBe(7);
+
+    const ctxDespuesNormal = ctxDe(malla2020, {
+      semestreActual: 7,
+      marcas,
+      modoPractica: "verano",
+      cierrePracticaVerano: "febrero_o_despues",
+    });
+    const planDespuesNormal = generarPlanes(ctxDespuesNormal)[0];
+    const verDespuesN = semDe(planDespuesNormal, "CIT-4000");
+    const gesDespuesN = semDe(planDespuesNormal, "CIT-2206");
+    expect(verDespuesN.tipo).toBe("verano");
+    expect(gesDespuesN.numero).toBeGreaterThanOrEqual(verDespuesN.numero + 2);
+    expect(verDespuesN.palancas?.some((p) => p.tipo === "practica-verano-tardia")).toBe(true);
+    expect(puedeMoverRamo(ctxDespuesNormal, planDespuesNormal, "CIT-2206", gesDespuesN.numero, 7)).toBe(false);
+
+    // 2. Full Cram y MEGA CRAM
+    const ctxAntesCram = ctxDe(malla2020, {
+      semestreActual: 7,
+      marcas,
+      cierrePracticaVerano: "antes_febrero",
+    });
+    const cramAntes = generarPlanCram(ctxAntesCram)!;
+    const megaAntes = generarPlanMegaCram(ctxAntesCram)!;
+    expect(semDe(cramAntes, "CIT-4000").tipo).toBe("verano");
+    expect(semDe(cramAntes, "CIT-2206").numero).toBe(7);
+    expect(semDe(megaAntes, "CIT-2206").numero).toBe(7);
+
+    const ctxDespuesCram = ctxDe(malla2020, {
+      semestreActual: 7,
+      marcas,
+      cierrePracticaVerano: "febrero_o_despues",
+    });
+    const cramDespues = generarPlanCram(ctxDespuesCram)!;
+    const megaDespues = generarPlanMegaCram(ctxDespuesCram)!;
+    verificarIntegridadPlanIntensivo(ctxDespuesCram, cramDespues, false);
+    verificarIntegridadPlanIntensivo(ctxDespuesCram, megaDespues, true);
+
+    const verCram = semDe(cramDespues, "CIT-4000");
+    const gesCram = semDe(cramDespues, "CIT-2206");
+    expect(verCram.tipo).toBe("verano");
+    expect(gesCram.numero).toBeGreaterThanOrEqual(verCram.numero + 2);
+    expect(cramDespues.palancasUsadas?.some((p) => p.tipo === "practica-verano-tardia")).toBe(true);
+
+    const verMega = semDe(megaDespues, "CIT-4000");
+    const gesMega = semDe(megaDespues, "CIT-2206");
+    expect(verMega.tipo).toBe("verano");
+    expect(gesMega.numero).toBeGreaterThanOrEqual(verMega.numero + 2);
+    expect(megaDespues.palancasUsadas?.some((p) => p.tipo === "practica-verano-tardia")).toBe(true);
+  });
+
+  it("NO permite tomar CIT-2206 en paralelo ni al semestre inmediato cuando CIT-4000 es condicional (con 1 ramo de deuda)", () => {
+    const marcas: Record<string, number> = {};
+    // Todo S1-S4 aprobado salvo CIT-2008: CIT-4000 se cursa condicional con CIT-2008 en deuda.
+    malla2020.ramos
+      .filter((r) => r.semestre <= 4 && r.id !== "CIT-2008")
+      .forEach((r) => (marcas[r.id] = r.semestre));
+
+    const semDe = (plan: Plan, id: string) =>
+      plan.semestres.find((s) => s.ramos.some((r) => r.id === id))!;
+
+    // Normal en verano: CIT-4000 en Verano 4 con deuda CIT-2008 -> CIT-2206 no puede quedar en S5.
+    const ctxVeranoDeuda = ctxDe(malla2020, {
+      semestreActual: 5,
+      marcas,
+      modoPractica: "verano",
+      cierrePracticaVerano: "antes_febrero",
+    });
+    const planVeranoDeuda = generarPlanes(ctxVeranoDeuda)[0];
+    const ver4000 = semDe(planVeranoDeuda, "CIT-4000");
+    const ges2206N = semDe(planVeranoDeuda, "CIT-2206");
+    expect(ges2206N.numero).toBeGreaterThanOrEqual(ver4000.numero + 2);
+
+    // MEGA CRAM: CIT-4000 condicional en S5 -> CIT-2206 NO puede ir en S5 (ni por levantamiento condicional).
+    const ctxMegaDeuda = ctxDe(malla2020, {
+      semestreActual: 5,
+      marcas,
+      cierrePracticaVerano: "antes_febrero",
+    });
+    const megaDeuda = generarPlanMegaCram(ctxMegaDeuda)!;
+    verificarIntegridadPlanIntensivo(ctxMegaDeuda, megaDeuda, true);
+    const sem4000M = semDe(megaDeuda, "CIT-4000");
+    const sem2206M = semDe(megaDeuda, "CIT-2206");
+    expect(sem2206M.numero).toBeGreaterThan(sem4000M.numero);
   });
 });

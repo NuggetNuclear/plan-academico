@@ -64,7 +64,7 @@ import {
   type SemestrePlan,
   type TipoPalanca,
 } from "../core/planner";
-import type { ModoPractica } from "../core/state";
+import type { CierrePracticaVerano, ModoPractica } from "../core/state";
 import type { Ramo } from "../core/types";
 import { abrirImpresion, escaparHTML } from "../lib/imprimir";
 import { useApp, useCtx } from "../store/app";
@@ -88,6 +88,7 @@ function tonoPalanca(tipo: TipoPalanca): "danger" | "warn" | "acento" | "ok" | "
     case "titulacion-paralelo":
       return "acento";
     case "practica-deuda":
+    case "practica-verano-tardia":
       return "warn";
     case "practica-sobrecupo":
       return "info";
@@ -1038,6 +1039,19 @@ export function Planificacion() {
       .filter((o) => o.v !== viendo),
   ];
 
+  const cierreVerano: CierrePracticaVerano = ctx.st.cierrePracticaVerano ?? "antes_febrero";
+  const tienePracticaVeranoPlan =
+    ctx.st.modoPractica === "verano" ||
+    esIntensivo ||
+    plan.semestres.some((s) => s.tipo === "verano" && s.ramos.some((r) => r.id === "CIT-4000"));
+  const mostrarPreguntaCierreVerano =
+    !!ctx.cur.map["CIT-2206"] &&
+    pendientesSet.has("CIT-2206") &&
+    (pendientesSet.has("CIT-4000") || plan.semestres.some((s) => s.tipo === "verano" && s.ramos.some((r) => r.id === "CIT-4000"))) &&
+    tienePracticaVeranoPlan;
+  const setCierreVerano = (v: CierrePracticaVerano) =>
+    mutar("Término de práctica de verano", ({ st }) => (st.cierrePracticaVerano = v));
+
   const boton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-bold transition-colors";
   const ahorrados = plan.semestresAhorrados ?? 0;
   return (
@@ -1191,6 +1205,63 @@ export function Planificacion() {
         <Aviso tono="acento" icono={<PenLine />}>
           Toca <strong>Mover</strong> en un ramo para pasarlo a otro semestre (o abrir uno nuevo al final). Solo se habilitan destinos donde cumple requisitos y cabe en tus créditos.
         </Aviso>
+      )}
+
+      {mostrarPreguntaCierreVerano && (
+        <Tarjeta className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-fg">
+                <Sun aria-hidden="true" className="size-4 shrink-0 text-warn" />
+                ¿Cuándo terminas la práctica de verano?
+              </p>
+              <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-2">
+                {cierreVerano === "antes_febrero" ? (
+                  <>
+                    Terminar <strong>dentro de febrero</strong> (informe enviado a más tardar el <strong>1 de marzo</strong> y práctica aprobada, sin deuda) habilita <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) en el semestre inmediatamente siguiente.{" "}
+                    <strong>No aplica con Práctica I condicional.</strong>
+                  </>
+                ) : (
+                  <>
+                    Terminar <strong>después de febrero</strong> (sin informe al 1 de marzo) desplaza <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) al semestre posterior.{" "}
+                    <strong>Tampoco se puede tomar con Práctica I condicional.</strong>
+                  </>
+                )}
+              </p>
+              <p className="mt-1 text-[11px] text-fg-3">
+                Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="¿Cuándo terminas la práctica de verano?"
+              className="inline-flex shrink-0 flex-wrap gap-1 rounded-full bg-surface-2 p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={cierreVerano === "antes_febrero"}
+                onClick={() => setCierreVerano("antes_febrero")}
+                className={cx(
+                  "min-h-9 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                  cierreVerano === "antes_febrero" ? "bg-accent text-accent-fg shadow-soft" : "text-fg-2 hover:text-fg",
+                )}
+              >
+                Dentro de febrero (informe ≤ 1 mar)
+              </button>
+              <button
+                type="button"
+                aria-pressed={cierreVerano === "febrero_o_despues"}
+                onClick={() => setCierreVerano("febrero_o_despues")}
+                className={cx(
+                  "min-h-9 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                  cierreVerano === "febrero_o_despues" ? "bg-warn text-white shadow-soft" : "text-fg-2 hover:text-fg",
+                )}
+              >
+                Después de febrero
+              </button>
+            </div>
+          </div>
+        </Tarjeta>
       )}
 
       {esIntensivo && <ResumenPalancas plan={plan} />}

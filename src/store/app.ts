@@ -235,6 +235,7 @@ export function firmaPlanificacion(ctx: Ctx): string {
     st.semestreActual,
     st.maxCreditos,
     st.modoPractica,
+    st.cierrePracticaVerano ?? "antes_febrero",
     st.inglesEximido,
   ]);
 }

@@ -84,11 +84,27 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
   if (mallaId && ctx.cur.map[mallaId]) {
     const r = ctx.cur.map[mallaId];
     const est = estadoRamo(ctx, mallaId, apr);
+    const cierrePractica = (ctx.st as { cierrePracticaVerano?: string }).cierrePracticaVerano;
+    const terminaDespuesFeb =
+      cierrePractica === "febrero_o_despues" || cierrePractica === "despues_febrero";
+    const notaPracticaVerano =
+      mallaId === "CIT-2206" && Boolean(ctx.cur.map["CIT-4000"]) && !apr.has("CIT-4000")
+        ? terminaDespuesFeb
+          ? "Si haces Práctica I en verano, solo puedes tomar Gestión Organizacional al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional (marcaste término después de febrero, por lo que se desplaza al semestre posterior). Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela)."
+          : "Si haces Práctica I en verano, solo puedes tomar Gestión Organizacional al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional (sin ramos pendientes de S1–S4). Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela)."
+        : undefined;
+
     if (est === "aprobado") {
       return { estado: "aprobado", mallaId, semestreMalla: r.semestre, etiqueta: "Aprobado" };
     }
     if (est === "cursando") {
-      return { estado: "cursando", mallaId, semestreMalla: r.semestre, etiqueta: "Cursando" };
+      return {
+        estado: "cursando",
+        mallaId,
+        semestreMalla: r.semestre,
+        etiqueta: "Cursando",
+        ...(notaPracticaVerano ? { detalle: notaPracticaVerano } : {}),
+      };
     }
     if (est === "disponible") {
       let detalle: string | undefined;
@@ -97,6 +113,9 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
         detalle = ev.deuda.length
           ? `Práctica con 1 ramo de deuda en paralelo: ${ev.deuda.map((id) => nombreRamo(ctx, id)).join(", ")}.`
           : `Cumples todos los requisitos hasta S${r.reglaPractica.hastaSemestre}.`;
+      }
+      if (notaPracticaVerano) {
+        detalle = detalle ? `${detalle} ${notaPracticaVerano}` : notaPracticaVerano;
       }
       return { estado: "disponible", mallaId, semestreMalla: r.semestre, etiqueta: "Puedo tomar", detalle };
     }
@@ -110,6 +129,9 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
     } else {
       const faltan = r.req.filter((id) => !apr.has(id)).map((id) => `${siglaRamo(ctx, id)} (${nombreRamo(ctx, id)})`);
       detalle = `Falta aprobar: ${faltan.join(", ")}.`;
+    }
+    if (notaPracticaVerano) {
+      detalle = `${detalle} ${notaPracticaVerano}`;
     }
     return {
       estado: "bloqueado",

@@ -375,4 +375,34 @@ describe("equivalencias malla antigua y reglamento de titulación EIT", () => {
     expect(evaluarReglaTitulacion(cur, menos3, "CIT4011").ok).toBe(false);
     expect(evaluarReglaTitulacion(cur, menos3, "CIT4013").ok).toBe(false);
   });
+
+  it("muestra regla oficial de Práctica I de verano (comunicado EIT 2025-2) al analizar CIT-2206 (Gestión Organizacional)", () => {
+    const ramoGestion = oferta.ramos.find((r) => r.codigo === "CIT2206") ?? {
+      codigo: "CIT2206",
+      nombre: "GESTIÓN ORGANIZACIONAL",
+      creditos: 5,
+      secciones: [],
+    };
+
+    // Sin CIT-4000 aprobada (por defecto / dentro de febrero)
+    const stBase = estadoInicial();
+    const infoBase = analizarRamoEnMalla({ cur, st: stBase }, ramoGestion);
+    expect(infoBase.mallaId).toBe("CIT-2206");
+    expect(infoBase.estado).toBe("bloqueado");
+    expect(infoBase.detalle).toContain("dentro de febrero");
+    expect(infoBase.detalle).toContain("1 de marzo");
+    expect(infoBase.detalle).toContain("práctica condicional");
+    expect(infoBase.detalle).toContain("Prácticas EIT 2025-2");
+
+    // Con cierrePracticaVerano = "febrero_o_despues" (después de febrero)
+    const stDespues = Object.assign({}, estadoInicial(), { cierrePracticaVerano: "febrero_o_despues" as const });
+    const infoDespues = analizarRamoEnMalla({ cur, st: stDespues }, ramoGestion);
+    expect(infoDespues.detalle).toContain("después de febrero");
+    expect(infoDespues.detalle).toContain("Prácticas EIT 2025-2");
+
+    // Con CIT-4000 ya aprobada: no muestra el aviso de práctica de verano
+    const aprConPractica = new Set(["CIT-4000"]);
+    const infoConPractica = analizarRamoEnMalla({ cur, st: stDespues }, ramoGestion, aprConPractica);
+    expect(infoConPractica.detalle ?? "").not.toContain("Prácticas EIT 2025-2");
+  });
 });
