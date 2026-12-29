@@ -56,6 +56,7 @@ import { Aviso, Boton, Insignia, Interruptor, Segmentado, Vacio, cx } from "../u
 import { GrillaHorario } from "./horarios/GrillaHorario";
 import { PanelResumen } from "./horarios/PanelResumen";
 import { SelectorRamos } from "./horarios/SelectorRamos";
+import { SimularToma } from "./horarios/SimularToma";
 
 const KEY_ESTADO = "notas.v1.horarios.estado";
 const KEY_FAVS = "notas.v1.horarios.favs";
@@ -93,7 +94,7 @@ export const CREDITOS_SOBRECARGA_EIT = 42;
 interface EstadoGuardado {
   seleccionados: string[];
   filtros: FiltrosGenerador;
-  modo: "auto" | "manual";
+  modo: "auto" | "manual" | "simular";
   seleccionManual: Record<string, string>;
   modoCondicional?: boolean;
 }
@@ -113,7 +114,7 @@ function cargarEstadoInicial(): EstadoGuardado {
     return {
       seleccionados: Array.isArray(p.seleccionados) ? p.seleccionados : [],
       filtros: { ...filtrosPorDefecto(), ...(p.filtros ?? {}) },
-      modo: p.modo === "manual" ? "manual" : "auto",
+      modo: p.modo === "manual" || p.modo === "simular" ? p.modo : "auto",
       seleccionManual: p.seleccionManual && typeof p.seleccionManual === "object" ? p.seleccionManual : {},
       modoCondicional: Boolean(p.modoCondicional),
     };
@@ -161,7 +162,7 @@ export function Horarios() {
   const inicial = useMemo(() => cargarEstadoInicial(), []);
   const [seleccionados, setSeleccionados] = useState<string[]>(inicial.seleccionados);
   const [filtros, setFiltros] = useState<FiltrosGenerador>(inicial.filtros);
-  const [modo, setModo] = useState<"auto" | "manual">(inicial.modo);
+  const [modo, setModo] = useState<"auto" | "manual" | "simular">(inicial.modo);
   const [modoCondicional, setModoCondicional] = useState<boolean>(Boolean(inicial.modoCondicional));
   const [seleccionManual, setSeleccionManual] = useState<Record<string, string>>(inicial.seleccionManual);
   const [indiceAuto, setIndiceAuto] = useState(0);
@@ -734,7 +735,7 @@ export function Horarios() {
                 setSeleccionManual({});
                 setFiltros((f) => ({ ...f, seccionesFijas: {}, paquetesExcluidos: [], ignorarAyudantiasRamos: [] }));
               }}
-              modo={modo}
+              modo={modo === "manual" ? "manual" : "auto"}
               filtros={filtros}
               onFijarSeccion={fijarSeccion}
               onToggleExcluirPaquete={toggleExcluirPaquete}
@@ -774,10 +775,11 @@ export function Horarios() {
                       opciones={[
                         { valor: "auto", etiqueta: "Automático" },
                         { valor: "manual", etiqueta: "Manual" },
+                        { valor: "simular", etiqueta: "Simular toma" },
                       ]}
                     />
 
-                    {modo === "auto" && (
+                    {modo !== "manual" && (
                       <select
                         aria-label="Ordenar combinaciones por"
                         value={filtros.orden}
@@ -806,7 +808,7 @@ export function Horarios() {
                       Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ""}
                     </Boton>
 
-                    {modo === "auto" && (
+                    {modo !== "manual" && (
                       <>
                         <Boton
                           ref={btnPuntajeRef}
@@ -1275,7 +1277,7 @@ export function Horarios() {
                 )}
 
                 {/* Métricas del horario activo */}
-                {seccionesActivas.length > 0 && (
+                {modo !== "simular" && seccionesActivas.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
                     <Insignia
                       tono={
@@ -1443,23 +1445,37 @@ export function Horarios() {
                   </div>
                 ) : null}
 
-                {/* Grilla semanal (PC) / por día (móvil) */}
-                {seleccionadosValidos.length > 0 && (
-                  <GrillaHorario
-                    secciones={seccionesActivas}
-                    codigosOrden={seleccionadosValidos}
-                    bloquesBloqueados={bloquesEfectivos}
-                    onToggleBloqueo={toggleBloqueo}
-                    previewSeccion={previewSeccion}
-                    ignorarAyudantiaOpcional={filtros.ignorarAyudantiaOpcional}
-                    ignorarAyudantias={Boolean(filtros.ignorarAyudantias)}
-                    ignorarAyudantiasRamos={filtros.ignorarAyudantiasRamos}
-                    onClickRamo={(cod) => {
-                      setRamoExpandido(cod);
-                      setPestanaMovil("ramos");
-                    }}
-                  />
-                )}
+                {/* Grilla semanal (PC) / por día (móvil) o Simulador de toma */}
+                {seleccionadosValidos.length > 0 &&
+                  (modo === "simular" ? (
+                    <SimularToma
+                      ramosSeleccionados={ramosSeleccionados}
+                      codigosOrden={seleccionadosValidos}
+                      filtros={filtros}
+                      periodo={oferta.periodo}
+                      onAplicarHorario={(sel) => {
+                        setSeleccionManual(sel);
+                        setModo("manual");
+                        toast("Horario simulado aplicado");
+                      }}
+                      onToggleIgnorarAyudantiaRamo={toggleIgnorarAyudantiaRamo}
+                    />
+                  ) : (
+                    <GrillaHorario
+                      secciones={seccionesActivas}
+                      codigosOrden={seleccionadosValidos}
+                      bloquesBloqueados={bloquesEfectivos}
+                      onToggleBloqueo={toggleBloqueo}
+                      previewSeccion={previewSeccion}
+                      ignorarAyudantiaOpcional={filtros.ignorarAyudantiaOpcional}
+                      ignorarAyudantias={Boolean(filtros.ignorarAyudantias)}
+                      ignorarAyudantiasRamos={filtros.ignorarAyudantiasRamos}
+                      onClickRamo={(cod) => {
+                        setRamoExpandido(cod);
+                        setPestanaMovil("ramos");
+                      }}
+                    />
+                  ))}
               </section>
             </div>
 
