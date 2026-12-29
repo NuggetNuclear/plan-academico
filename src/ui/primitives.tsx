@@ -115,7 +115,7 @@ export function Insignia({ tono = "neutro", children, className, icono, title }:
 export function Interruptor({ checked, onChange, etiqueta, descripcion, id }: { checked: boolean; onChange: (v: boolean) => void; etiqueta: ReactNode; descripcion?: string; id?: string }) {
   const etiquetaId = useId();
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2.5 select-none" title={descripcion}>
+    <label className="flex min-w-0 cursor-pointer items-center gap-2.5 select-none" title={descripcion}>
       <button
         id={id}
         type="button"
@@ -130,7 +130,7 @@ export function Interruptor({ checked, onChange, etiqueta, descripcion, id }: { 
       >
         <span className={cx("absolute top-0.5 left-0.5 size-4.5 rounded-full bg-white shadow transition-transform", checked && "translate-x-4")} />
       </button>
-      <span id={etiquetaId} className="text-[13px] font-semibold text-fg-2">{etiqueta}</span>
+      <span id={etiquetaId} className="min-w-0 break-words text-[13px] leading-snug font-semibold text-fg-2">{etiqueta}</span>
     </label>
   );
 }

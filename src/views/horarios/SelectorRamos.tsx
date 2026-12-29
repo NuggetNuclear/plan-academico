@@ -216,9 +216,9 @@ export function SelectorRamos({
   }, [oferta.ramos, infoPorCodigo, filtroActivo, busqueda, modoCondicional, incluirLabAyudante]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       {/* ── Tarjeta de ramos seleccionados + carga inteligente ── */}
-      <section className="card p-4">
+      <section className="card min-w-0 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[14.5px] font-bold text-fg">
@@ -623,7 +623,7 @@ export function SelectorRamos({
       </section>
 
       {/* ── Catálogo de la oferta académica ── */}
-      <section className="card flex flex-col p-4" aria-labelledby="catalogo-horarios-titulo">
+      <section className="card flex min-w-0 flex-col p-4" aria-labelledby="catalogo-horarios-titulo">
         <h2 id="catalogo-horarios-titulo" className="sr-only">Catálogo de asignaturas</h2>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-3" />

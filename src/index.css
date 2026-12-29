@@ -144,8 +144,10 @@
     -webkit-text-size-adjust: 100%;
     scroll-padding-top: 5rem;
     touch-action: manipulation; /* sin zoom por doble toque */
+    overflow-x: clip;
   }
   body {
+    overflow-x: clip;
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);

@@ -961,9 +961,9 @@ export function Horarios() {
 
       {/* ── Layout principal: 2 columnas en PC, pestañas en móvil ── */}
       {oferta && seccionHorarios === "armar" && (
-        <div className="grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)]">
           {/* Columna izquierda: selector de ramos */}
-          <div className={cx(pestanaMovil === "ramos" ? "block" : "hidden lg:block")}>
+          <div className={cx("min-w-0", pestanaMovil === "ramos" ? "block" : "hidden lg:block")}>
             <SelectorRamos
               oferta={oferta}
               infoPorCodigo={infoPorCodigo}
