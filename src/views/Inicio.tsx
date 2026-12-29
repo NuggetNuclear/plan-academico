@@ -53,7 +53,7 @@ import { evaluarReglaPractica, fechaEgreso } from "../core/curriculum";
 import { NOTA_APROB, fmtNota, fmtPct, plural } from "../core/format";
 import type { Periodo } from "../core/state";
 import { calcularRamo } from "../core/grades";
-import { useApp, useCtx } from "../store/app";
+import { MALLAS_DISPONIBLES, useApp, useCtx } from "../store/app";
 import { avanzarSemestre } from "../store/mutaciones";
 import { confirmar, toast, useUI } from "../store/ui";
 import { colorTipo } from "../ui/comun";
@@ -192,6 +192,9 @@ const MALLA_FONDO: [number, number, number][] = [
 /** Lo primero que se ve: la próxima evaluación, o la acción que corresponde si aún no hay datos. */
 function Destacada({ onRegistrar }: { onRegistrar: AbrirRegistro }) {
   const ctx = useCtx();
+  const mallaId = useApp((s) => s.mallaId);
+  const cambiandoMalla = useApp((s) => s.cambiandoMalla);
+  const cambiarMalla = useApp((s) => s.cambiarMalla);
   const irA = useUI((s) => s.irA);
   const setImportar = useUI((s) => s.setImportar);
   const hoy = hoyISO();
@@ -264,6 +267,42 @@ function Destacada({ onRegistrar }: { onRegistrar: AbrirRegistro }) {
     etiqueta = "Para empezar";
     titulo = "Carga lo que ya cursaste";
     subtitulo = <>Sube tu Avance curricular (PDF) o Trabajo académico (Excel) de la UDP, o marca tus ramos a mano. Todo se guarda en este navegador.</>;
+    const sinProgreso =
+      Object.keys(ctx.st.marcas).length === 0 &&
+      ctx.st.cursando.length === 0 &&
+      !ctx.st.periodos.some((p) => p.ramos.length > 0);
+    if (sinProgreso) {
+      pastillas = (
+        <div role="group" aria-label="Elegir malla curricular" className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] font-semibold text-white/80">Tu malla:</span>
+          {MALLAS_DISPONIBLES.map((op) => {
+            const activa = op.id === mallaId;
+            return (
+              <button
+                key={op.id}
+                type="button"
+                disabled={cambiandoMalla}
+                aria-pressed={activa}
+                onClick={async () => {
+                  if (activa) return;
+                  const ok = await cambiarMalla(op.id);
+                  if (ok) toast(`Malla activa cambiada a ${op.nombre}`);
+                }}
+                className={cx(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-bold transition-colors disabled:opacity-60",
+                  activa
+                    ? "bg-white text-[#3a28c4]"
+                    : "bg-white/15 text-white hover:bg-white/25",
+                )}
+              >
+                {activa && <Check className="size-3.5" aria-hidden="true" />}
+                {op.nombreCorto}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
     acciones = (
       <>
         <button type="button" className={boton} onClick={() => setImportar(true)}>

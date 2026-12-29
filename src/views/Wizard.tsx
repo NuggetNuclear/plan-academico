@@ -1,6 +1,6 @@
 import { CalendarDays, Check, FileUp, Grid3x3, Zap, ListChecks } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useApp } from "../store/app";
+import { MALLAS_DISPONIBLES, useApp } from "../store/app";
 import { marcarSemestres } from "../store/mutaciones";
 import { escribirLocal, leerLocal, toast, useUI } from "../store/ui";
 import { CampoNumero } from "../ui/CampoNumero";
@@ -27,6 +27,9 @@ export function Wizard() {
   const abierto = useUI((s) => s.wizardAbierto);
   const setWizard = useUI((s) => s.setWizard);
   const malla = useApp((s) => s.malla);
+  const mallaId = useApp((s) => s.mallaId);
+  const cambiandoMalla = useApp((s) => s.cambiandoMalla);
+  const cambiarMalla = useApp((s) => s.cambiarMalla);
   const st = useApp((s) => s.st);
   const [paso, setPaso] = useState(1);
   const [semestre, setSemestre] = useState(1);
@@ -98,6 +101,22 @@ export function Wizard() {
               Cuenta el semestre que estás cursando ahora, sin contar congelaciones.
             </CabeceraModal>
             <div className="space-y-4 px-6 pt-4">
+              <div>
+                <span className="label">Tu malla curricular</span>
+                <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Seleccionar malla curricular">
+                  {MALLAS_DISPONIBLES.map((op) => (
+                    <Opcion
+                      key={op.id}
+                      activo={op.id === mallaId}
+                      titulo={op.nombreCorto}
+                      descripcion={op.descripcion}
+                      onClick={() => {
+                        if (op.id !== mallaId && !cambiandoMalla) void cambiarMalla(op.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="label" htmlFor="wz-sem">
