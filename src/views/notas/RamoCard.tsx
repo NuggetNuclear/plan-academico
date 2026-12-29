@@ -146,7 +146,7 @@ export function RamoCard({ ctx, periodo, entrada, onRegistrar }: { ctx: Ctx; per
     const nota = leerNumero(v);
     const causales = (actual && situacionSemestreUDP(ctx).ramos.find((x) => x.entrada.uid === entrada.uid)?.causales) || [];
     editar(`Nota final de ${nombre}`, (e, c, p) => cerrarEntrada(c, p, e, nota));
-    if (nota >= NOTA_APROB) toast(`${nombre} ${conv ? "convalidado" : "aprobado"} con ${fmtNota(nota)} 🎉`);
+    if (nota >= NOTA_APROB) toast(`${nombre} ${conv ? "convalidado" : "aprobado"} con ${fmtNota(nota)}`);
     else if (causales.length) toast(`${nombre} reprobado con ${fmtNota(nota)}: quedas en ${letrasCausal(causales)} de eliminación. Revisa Inicio › Tu situación académica.`, "error");
     else toast(`${nombre} reprobado con ${fmtNota(nota)}. La nota queda en tu PPA y el ramo vuelve a estar disponible.`, "error");
   };
@@ -196,7 +196,7 @@ export function RamoCard({ ctx, periodo, entrada, onRegistrar }: { ctx: Ctx; per
       <header className="flex items-start gap-3 p-4 pb-3">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] font-semibold text-fg-3">{siglaEntrada(ctx, entrada)}</p>
-          <h3 className="text-[15px] leading-snug font-bold">{nombre}</h3>
+          <h3 className="break-words text-[15px] leading-snug font-bold">{nombre}</h3>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Insignia>{creditosEntrada(ctx, entrada)} cr</Insignia>
             {chip}

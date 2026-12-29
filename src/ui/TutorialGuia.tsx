@@ -219,13 +219,18 @@ export function TutorialGuia({
                           aria-label={`Ir al paso ${i + 1} de ${total}: ${item.titulo}`}
                           aria-current={activo ? "step" : undefined}
                           onClick={() => setPaso(acotarPaso(i, total))}
-                          className={cx(
-                            "h-2 rounded-full transition-all",
-                            activo
-                              ? "w-6 bg-accent"
-                              : "w-2 bg-line-strong hover:bg-fg-3",
-                          )}
-                        />
+                          className="inline-flex items-center justify-center rounded-full p-1.5"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cx(
+                              "block h-2 rounded-full transition-all",
+                              activo
+                                ? "w-6 bg-accent"
+                                : "w-2 bg-line-strong hover:bg-fg-3",
+                            )}
+                          />
+                        </button>
                       );
                     })}
                   </div>

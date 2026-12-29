@@ -385,7 +385,7 @@ export function SelectorRamos({
                                 onMouseEnter={() => onHoverSeccion(sec)}
                                 onMouseLeave={() => onHoverSeccion(null)}
                                 className={cx(
-                                  "flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11.5px] transition-colors",
+                                  "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11.5px] transition-colors sm:flex-nowrap",
                                   modo === "manual" && esManualActiva
                                     ? "border-accent bg-accent-soft"
                                     : esFija

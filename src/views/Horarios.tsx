@@ -884,7 +884,7 @@ export function Horarios() {
                         onChange={(e) =>
                           setFiltros((f) => ({ ...f, orden: e.target.value as CriterioOrden }))
                         }
-                        className="rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
+                        className="min-w-0 max-w-full rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
                       >
                         <option value="god">Óptimo global</option>
                         <option value="ventanas">Menos ventanas</option>
@@ -1063,7 +1063,7 @@ export function Horarios() {
 
                         <div>
                           <span className="label">Bloquear días completos</span>
-                          <div className="mt-1 grid grid-cols-6 gap-1" role="group" aria-label="Bloquear días completos">
+                          <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6" role="group" aria-label="Bloquear días completos">
                             {DIAS_SEMANA.map((d) => {
                               const bloq = Boolean(filtros.diasBloqueados?.includes(d.id));
                               return (
@@ -1087,7 +1087,7 @@ export function Horarios() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <div>
                             <label className="label" htmlFor="filtro-desde-bloque">
                               Desde bloque

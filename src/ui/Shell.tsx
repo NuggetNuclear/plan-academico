@@ -260,7 +260,7 @@ function SelectorTema() {
 
   return (
     <>
-      <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" className="size-9 sm:size-11" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
+      <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
         {oscuro ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
       </BotonIcono>
       <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={284} className="p-3">
@@ -296,7 +296,7 @@ function SelectorTema() {
                 <span className="text-[11px] font-semibold text-accent">Personalizado</span>
               )}
             </div>
-            <div role="group" aria-label="Color de acento rápido" className="grid grid-cols-8 gap-1.5">
+            <div role="group" aria-label="Color de acento rápido" className="grid grid-cols-4 justify-items-center gap-1.5 sm:grid-cols-8">
               {PRESETS_ACENTO.map((preset) => {
                 const color = oscuro ? preset.oscuro : preset.claro;
                 const activo = apariencia.acento === preset.id;
@@ -383,7 +383,7 @@ function SelectorTema() {
 
 const PILDORA = "inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-[12px] font-semibold text-fg-2 shadow-soft";
 
-function SelectorMalla() {
+function SelectorMalla({ className }: { className?: string }) {
   const mallaId = useApp((s) => s.mallaId);
   const malla = useApp((s) => s.malla);
   const cambiando = useApp((s) => s.cambiandoMalla);
@@ -404,13 +404,13 @@ function SelectorMalla() {
         aria-expanded={abierto}
         aria-label={`Malla activa: ${actual.nombre}. Cambiar malla`}
         title="Malla activa — clic para cambiar"
-        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-ok/30 bg-ok-soft px-2 py-1 text-[11.5px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60 sm:gap-1.5 sm:px-3 sm:text-[12px]"
+        className={cx(
+          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-3 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60",
+          className,
+        )}
       >
-        <CheckCircle2 aria-hidden="true" className="hidden size-3.5 shrink-0 sm:block" />
-        <span className="max-w-[78px] truncate sm:max-w-none">
-          <span className="hidden sm:inline">Malla: </span>
-          {actual.nombreCorto}
-        </span>
+        <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="truncate">Malla: {actual.nombreCorto}</span>
         <ChevronDown aria-hidden="true" className={cx("size-3.5 shrink-0 transition-transform", abierto && "rotate-180")} />
       </button>
       <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={296}>
@@ -465,50 +465,60 @@ function Encabezado() {
 
   return (
     <header className="sticky top-0 z-30 bg-bg/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-[1400px] items-center gap-1 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:gap-3 sm:px-6 lg:px-8 lg:pt-5">
-        <div className="lg:hidden">
-          <Marca compacta />
-        </div>
-        <div className="min-w-0 flex-1 pl-1 lg:pl-0">
-          <h1 title={itemDe(vista).titulo} className="truncate text-[16px] leading-tight font-extrabold tracking-tight sm:text-2xl">{itemDe(vista).titulo}</h1>
-          <p className="mt-0.5 hidden truncate text-[12.5px] font-medium text-fg-2 sm:block">{itemDe(vista).descripcion}</p>
-          <div className="mt-1.5 hidden flex-wrap items-center gap-2 md:flex">
-            {malla && (
-              <span className={PILDORA}>
-                {malla.siglaUniversidad ?? malla.universidad} · Semestre {sem}
-              </span>
-            )}
-            <span className={PILDORA}>
-              <PuntoSync tono={estado.tono} />
-              {estado.texto}
-            </span>
+      <div className="mx-auto max-w-[1400px] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:px-6 lg:px-8 lg:pt-5">
+        <div className="flex items-center gap-1 sm:gap-3">
+          <div className="lg:hidden">
+            <Marca compacta />
           </div>
+          <div className="min-w-0 flex-1 pl-1 lg:pl-0">
+            <h1 title={itemDe(vista).titulo} className="truncate whitespace-nowrap text-[18px] leading-tight font-extrabold tracking-tight sm:text-2xl">{itemDe(vista).titulo}</h1>
+            <p className="mt-0.5 hidden truncate text-[12.5px] font-medium text-fg-2 sm:block">{itemDe(vista).descripcion}</p>
+            <div className="mt-1.5 hidden flex-wrap items-center gap-2 md:flex">
+              {malla && (
+                <span className={PILDORA}>
+                  {malla.siglaUniversidad ?? malla.universidad} · Semestre {sem}
+                </span>
+              )}
+              <span className={PILDORA}>
+                <PuntoSync tono={estado.tono} />
+                {estado.texto}
+              </span>
+            </div>
+          </div>
+          <SelectorMalla className="hidden sm:inline-flex" />
+          <button
+            type="button"
+            onClick={() => setPaleta(true)}
+            className="hidden h-10 items-center gap-2 rounded-full bg-surface px-4 text-[13px] font-medium text-fg-3 shadow-soft transition-colors hover:text-fg-2 md:flex"
+          >
+            <Search className="size-4" />
+            <span>Buscar ramo o acción</span>
+            <kbd className="ml-4 rounded-md bg-surface-2 px-1.5 font-mono text-[10.5px]">{mac ? "⌘" : "Ctrl"} K</kbd>
+          </button>
+          <BotonIcono etiqueta="Buscar" className="md:hidden" onClick={() => setPaleta(true)}>
+            <Search className="size-[18px]" />
+          </BotonIcono>
+          <BotonIcono
+            etiqueta={puedeDeshacer ? `Deshacer: ${ultimo}` : "Nada que deshacer"}
+            disabled={!puedeDeshacer}
+            className={cx(!puedeDeshacer && "hidden sm:inline-flex")}
+            onClick={() => {
+              const e = useApp.getState().deshacer();
+              if (e) toast(`Deshecho: ${e}`, "info");
+            }}
+          >
+            <Undo2 className="size-[18px]" />
+          </BotonIcono>
+          <SelectorTema />
         </div>
-        <SelectorMalla />
-        <button
-          type="button"
-          onClick={() => setPaleta(true)}
-          className="hidden h-10 items-center gap-2 rounded-full bg-surface px-4 text-[13px] font-medium text-fg-3 shadow-soft transition-colors hover:text-fg-2 md:flex"
-        >
-          <Search className="size-4" />
-          <span>Buscar ramo o acción</span>
-          <kbd className="ml-4 rounded-md bg-surface-2 px-1.5 font-mono text-[10.5px]">{mac ? "⌘" : "Ctrl"} K</kbd>
-        </button>
-        <BotonIcono etiqueta="Buscar" className="size-9 sm:size-11 md:hidden" onClick={() => setPaleta(true)}>
-          <Search className="size-[18px]" />
-        </BotonIcono>
-        <BotonIcono
-          etiqueta={puedeDeshacer ? `Deshacer: ${ultimo}` : "Nada que deshacer"}
-          disabled={!puedeDeshacer}
-          className={cx("size-9 sm:size-11", !puedeDeshacer && "hidden sm:inline-flex")}
-          onClick={() => {
-            const e = useApp.getState().deshacer();
-            if (e) toast(`Deshecho: ${e}`, "info");
-          }}
-        >
-          <Undo2 className="size-[18px]" />
-        </BotonIcono>
-        <SelectorTema />
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
+          <SelectorMalla />
+          {malla && (
+            <span className={PILDORA}>
+              {malla.siglaUniversidad ?? malla.universidad} · Semestre {sem}
+            </span>
+          )}
+        </div>
       </div>
     </header>
   );
@@ -564,7 +574,7 @@ function NavMovil() {
 
 function Pie() {
   const irA = useUI((s) => s.irA);
-  const enlace = "rounded-full px-2.5 py-1 font-semibold transition-colors hover:bg-surface hover:text-fg";
+  const enlace = "inline-flex items-center justify-center rounded-full px-2.5 py-1 font-semibold transition-colors hover:bg-surface hover:text-fg";
   return (
     <footer className="mx-auto mt-12 max-w-[1400px] px-4 pt-6 pb-28 text-[12.5px] text-fg-3 sm:px-6 lg:px-8 lg:pb-8">
       <div className="flex flex-col items-center gap-3 border-t border-line/60 pt-5 text-center md:flex-row md:items-center md:justify-between md:text-left">

@@ -336,7 +336,7 @@ export function HorarioActual({
                     aria-label={`Sección de ${item.nombre}`}
                     value={item.seccion?.paquete ?? ""}
                     onChange={(e) => onAsignarPaquete(item.entrada.uid, e.target.value || undefined)}
-                    className="rounded-xl border border-line-strong bg-surface-2 px-2.5 py-1.5 text-[12px] font-semibold text-fg sm:max-w-[260px]"
+                    className="w-full min-w-0 rounded-xl border border-line-strong bg-surface-2 px-2.5 py-1.5 text-[12px] font-semibold text-fg sm:w-auto sm:max-w-[260px]"
                   >
                     <option value="">Elegir sección…</option>
                     {opciones.map((sec) => (

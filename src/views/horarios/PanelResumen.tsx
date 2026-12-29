@@ -184,13 +184,13 @@ export function PanelResumen({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pl-5 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     {alts.length > 1 && onCambiarIndiceAuto ? (
                       <select
                         aria-label={`Cambiar sección de ${sec.nombre}`}
                         value={indiceAuto}
                         onChange={(e) => onCambiarIndiceAuto(Number(e.target.value))}
-                        className="rounded-xl border border-line-strong bg-surface-2 px-2.5 py-1 text-[12px] font-bold text-fg"
+                        className="w-full min-w-0 rounded-xl border border-line-strong bg-surface-2 px-2.5 py-1 text-[12px] font-bold text-fg sm:w-auto"
                       >
                         {alts.map((a) => (
                           <option key={a.seccion.paquete} value={a.indiceHorario}>

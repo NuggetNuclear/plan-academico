@@ -476,7 +476,7 @@ export function SimularToma({
               <div
                 key={cod}
                 className={cx(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition-all",
+                  "inline-flex items-center gap-1 rounded-2xl border py-0.5 pr-1 pl-2.5 text-[11.5px] font-bold transition-all sm:rounded-full sm:py-1",
                   paqInscrito
                     ? "border-ok/40 bg-ok-soft text-ok"
                     : esActual
@@ -498,21 +498,21 @@ export function SimularToma({
                       onClick={() => deshacerInscripcion(cod)}
                       title={`Deshacer inscripción de ${cod}`}
                       aria-label={`Deshacer inscripción de ${cod}`}
-                      className="ml-0.5 rounded-full p-0.5 hover:bg-ok/20"
+                      className="inline-flex items-center justify-center rounded-xl p-1 hover:bg-ok/20 sm:rounded-full sm:p-0.5"
                     >
-                      <Undo2 className="size-3" />
+                      <Undo2 className="size-3.5 sm:size-3" />
                     </button>
                   </>
                 ) : (
-                  <span className="ml-0.5 inline-flex items-center gap-0.5">
+                  <span className="inline-flex items-center gap-0.5">
                     {puedeSubir && (
                       <button
                         type="button"
                         onClick={() => moverPrioridad(cod, -1)}
                         aria-label={`Subir prioridad de ${cod}`}
-                        className="rounded-full p-0.5 opacity-75 hover:opacity-100"
+                        className="inline-flex items-center justify-center rounded-xl p-1 opacity-80 hover:opacity-100 sm:rounded-full sm:p-0.5"
                       >
-                        <ArrowLeft className="size-3" />
+                        <ArrowLeft className="size-3.5 sm:size-3" />
                       </button>
                     )}
                     {puedeBajar && (
@@ -520,9 +520,9 @@ export function SimularToma({
                         type="button"
                         onClick={() => moverPrioridad(cod, 1)}
                         aria-label={`Bajar prioridad de ${cod}`}
-                        className="rounded-full p-0.5 opacity-75 hover:opacity-100"
+                        className="inline-flex items-center justify-center rounded-xl p-1 opacity-80 hover:opacity-100 sm:rounded-full sm:p-0.5"
                       >
-                        <ArrowRight className="size-3" />
+                        <ArrowRight className="size-3.5 sm:size-3" />
                       </button>
                     )}
                   </span>

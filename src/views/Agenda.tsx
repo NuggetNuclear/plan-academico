@@ -74,7 +74,7 @@ function Mes({ evs, mes, onMes, onAbrir }: { evs: Evaluacion[]; mes: Date; onMes
                 aria-label={`${FMT_LARGO.format(f)}${lista.length ? `, ${plural(lista.length, "evaluación", "evaluaciones")}` : ""}${clave === hoy ? ", hoy" : ""}`}
                 onClick={() => setDia(elegido ? null : clave)}
                 className={cx(
-                  "flex aspect-square min-h-10 flex-col items-center justify-center gap-0.5 rounded-xl text-[13.5px] font-semibold tabular transition-colors sm:aspect-auto sm:h-14",
+                  "flex aspect-square min-h-10 !min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[13.5px] font-semibold tabular transition-colors sm:aspect-auto sm:h-14",
                   elegido ? "bg-accent text-accent-fg" : lista.length ? "bg-accent-soft text-fg hover:bg-accent/20" : "text-fg-2 hover:bg-surface-2",
                   clave === hoy && !elegido && "ring-2 ring-accent ring-inset",
                 )}
