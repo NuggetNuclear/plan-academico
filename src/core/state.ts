@@ -69,6 +69,8 @@ export interface Entrada {
   creditos?: number | null;
   siglaReal?: string;
   nombreReal?: string;
+  /** Código de paquete / sección inscrita desde Horarios (ej. "CIT2013_CA01"). */
+  paquete?: string;
   /** Nota que te gustaría sacar en el ramo (calcula lo que necesitas). */
   meta?: number | null;
   /** Nota de presentación y eximición (solo cuenta si una categoría está marcada como examen). */
@@ -214,6 +216,7 @@ export function normalizarEstado(raw: unknown): PlannerState {
           uid: typeof e.uid === "string" && e.uid ? e.uid : nuevoUid(),
           siglaReal: typeof e.siglaReal === "string" ? e.siglaReal : undefined,
           nombreReal: typeof e.nombreReal === "string" ? e.nombreReal : undefined,
+          paquete: typeof e.paquete === "string" && e.paquete.trim() ? e.paquete.trim() : undefined,
           creditos: e.creditos === undefined ? undefined : numeroEnRango(e.creditos, 0),
           decimas: e.decimas === undefined ? undefined : numeroEnRango(e.decimas, 0, 1) ?? 0,
           meta: e.meta === undefined ? undefined : numeroEnRango(e.meta, 1, 7),

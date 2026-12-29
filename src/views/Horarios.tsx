@@ -54,6 +54,7 @@ import { escribirLocal, leerLocal, pedirTexto, toast, useUI } from "../store/ui"
 import { Popover } from "../ui/overlays";
 import { Aviso, Boton, Insignia, Interruptor, Segmentado, Vacio, cx } from "../ui/primitives";
 import { GrillaHorario } from "./horarios/GrillaHorario";
+import { HorarioActual } from "./horarios/HorarioActual";
 import { PanelResumen } from "./horarios/PanelResumen";
 import { SelectorRamos } from "./horarios/SelectorRamos";
 import { SimularToma } from "./horarios/SimularToma";
@@ -165,6 +166,12 @@ export function Horarios() {
   const [modo, setModo] = useState<"auto" | "manual" | "simular">(inicial.modo);
   const [modoCondicional, setModoCondicional] = useState<boolean>(Boolean(inicial.modoCondicional));
   const [seleccionManual, setSeleccionManual] = useState<Record<string, string>>(inicial.seleccionManual);
+  const periodoNotasActual = obtenerPeriodo(ctx.st, "regular", ctx.st.semestreActual);
+  const ramosNotasCount = periodoNotasActual?.ramos.length ?? 0;
+  const tienePaquetesEnNotas = Boolean(periodoNotasActual?.ramos.some((e) => Boolean(e.paquete)));
+  const [seccionHorarios, setSeccionHorarios] = useState<"actual" | "armar">(() =>
+    tienePaquetesEnNotas ? "actual" : "armar",
+  );
   const [indiceAuto, setIndiceAuto] = useState(0);
   const [favoritos, setFavoritos] = useState<HorarioFavorito[]>(() => cargarFavoritos());
   const [previewSeccion, setPreviewSeccion] = useState<SeccionOferta | null>(null);
@@ -549,6 +556,7 @@ export function Horarios() {
         }
         if (targetId && c.cur.map[targetId]) {
           const entrada = agregarRamoAPeriodo(c, p, targetId);
+          entrada.paquete = sec.paquete;
           if (info?.esElectivo || info?.esTitulacion) {
             entrada.siglaReal = sec.codigo;
             entrada.nombreReal = sec.nombre;
@@ -569,6 +577,26 @@ export function Horarios() {
     } else {
       toast("Ninguno de estos ramos coincide con una casilla de tu malla actual.", "info");
     }
+  };
+
+  const asignarPaqueteEnNotas = (entradaUid: string, paquete: string | undefined) => {
+    mutar("Asignar sección en horario actual", (c) => {
+      const p = obtenerPeriodo(c.st, "regular", c.st.semestreActual);
+      const entrada = p?.ramos.find((e) => e.uid === entradaUid);
+      if (entrada) entrada.paquete = paquete;
+    });
+  };
+
+  const abrirActualEnGenerador = (codigos: string[], manual: Record<string, string>) => {
+    if (codigos.length) {
+      setSeleccionados(codigos);
+      if (Object.keys(manual).length) {
+        setSeleccionManual((prev) => ({ ...prev, ...manual }));
+        setModo("manual");
+      }
+    }
+    setSeccionHorarios("armar");
+    setPestanaMovil("horario");
   };
 
   const subirExcel = async (file: File | undefined) => {
@@ -684,8 +712,38 @@ export function Horarios() {
         </Aviso>
       )}
 
-      {/* ── Switcher móvil sticky (Ramos / Horario / Paquetes) ── */}
+      {/* ── Selector principal: Mi horario actual (desde Notas) vs Armar horario ── */}
       {oferta && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Segmentado
+            etiqueta="Sección de horarios"
+            valor={seccionHorarios}
+            onChange={setSeccionHorarios}
+            opciones={[
+              {
+                valor: "actual",
+                etiqueta: `Mi horario actual${ramosNotasCount > 0 ? ` (${ramosNotasCount})` : ""}`,
+              },
+              { valor: "armar", etiqueta: "Armar horario" },
+            ]}
+          />
+        </div>
+      )}
+
+      {/* ── Sección 1: Mi horario actual según ramos llevados a Notas ── */}
+      {oferta && seccionHorarios === "actual" && (
+        <HorarioActual
+          ctx={ctx}
+          oferta={oferta}
+          onAsignarPaquete={asignarPaqueteEnNotas}
+          onAbrirEnGenerador={abrirActualEnGenerador}
+          onIrANotas={() => irA("notas")}
+          onIrAArmar={() => setSeccionHorarios("armar")}
+        />
+      )}
+
+      {/* ── Switcher móvil sticky (Ramos / Horario / Paquetes) ── */}
+      {oferta && seccionHorarios === "armar" && (
         <div className="sticky top-[62px] z-20 -mx-1 bg-bg/90 px-1 py-1.5 backdrop-blur-md lg:hidden">
           <div role="group" aria-label="Secciones del generador de horarios" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 shadow-soft">
             {(
@@ -720,7 +778,7 @@ export function Horarios() {
       )}
 
       {/* ── Layout principal: 2 columnas en PC, pestañas en móvil ── */}
-      {oferta && (
+      {oferta && seccionHorarios === "armar" && (
         <div className="grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)]">
           {/* Columna izquierda: selector de ramos */}
           <div className={cx(pestanaMovil === "ramos" ? "block" : "hidden lg:block")}>
