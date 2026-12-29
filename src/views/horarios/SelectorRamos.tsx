@@ -183,7 +183,14 @@ export function SelectorRamos({
         </div>
 
         {/* Barra de créditos */}
-        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+        <div
+          role="progressbar"
+          aria-label="Créditos seleccionados"
+          aria-valuenow={totalCreditos}
+          aria-valuemin={0}
+          aria-valuemax={topeActivo}
+          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
+        >
           <div
             className={cx(
               "h-full rounded-full transition-all duration-300",
@@ -252,6 +259,8 @@ export function SelectorRamos({
                     />
                     <button
                       type="button"
+                      aria-expanded={expandido}
+                      aria-controls={`secciones-${ramo.codigo}`}
                       onClick={() => onExpandirRamo(expandido ? null : ramo.codigo)}
                       className="min-w-0 flex-1 text-left"
                     >
@@ -281,25 +290,27 @@ export function SelectorRamos({
 
                     <button
                       type="button"
+                      aria-expanded={expandido}
+                      aria-controls={`secciones-${ramo.codigo}`}
                       onClick={() => onExpandirRamo(expandido ? null : ramo.codigo)}
                       aria-label={expandido ? `Ocultar secciones de ${ramo.nombre}` : `Ver secciones de ${ramo.nombre}`}
-                      className="grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-surface hover:text-fg"
+                      className="grid size-9 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-surface hover:text-fg"
                     >
-                      {expandido ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                      {expandido ? <ChevronUp aria-hidden="true" className="size-4" /> : <ChevronDown aria-hidden="true" className="size-4" />}
                     </button>
                     <button
                       type="button"
                       onClick={() => onToggleRamo(ramo.codigo)}
                       aria-label={`Quitar ${ramo.nombre}`}
-                      className="grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
+                      className="grid size-9 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
                     >
-                      <X className="size-4" />
+                      <X aria-hidden="true" className="size-4" />
                     </button>
                   </div>
 
                   {/* Panel expandido: secciones (fijar/excluir en auto, o elegir en manual) */}
                   {expandido && (
-                    <div className="border-t border-line bg-surface px-2.5 py-2">
+                    <div id={`secciones-${ramo.codigo}`} className="border-t border-line bg-surface px-2.5 py-2">
                       {info?.detalle && (
                         <p className="mb-2 rounded-xl bg-surface-2 px-2.5 py-1.5 text-[11.5px] text-fg-2">
                           {info.detalle}
@@ -386,40 +397,44 @@ export function SelectorRamos({
                                   <div className="flex shrink-0 items-center gap-1">
                                     <button
                                       type="button"
+                                      aria-pressed={esFija}
                                       onClick={() => onFijarSeccion(ramo.codigo, esFija ? null : sec.paquete)}
                                       title={esFija ? "Quitar fijación" : "Fijar esta sección"}
-                                      aria-label={esFija ? "Quitar fijación" : `Fijar ${sec.seccion}`}
+                                      aria-label={esFija ? `Quitar fijación de ${sec.seccion}` : `Fijar ${sec.seccion}`}
                                       className={cx(
-                                        "grid size-7 place-items-center rounded-lg transition-colors",
+                                        "grid size-9 place-items-center rounded-lg transition-colors",
                                         esFija
                                           ? "bg-accent text-accent-fg"
                                           : "text-fg-3 hover:bg-surface-2 hover:text-fg",
                                       )}
                                     >
-                                      {esFija ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+                                      {esFija ? <Lock aria-hidden="true" className="size-3.5" /> : <Unlock aria-hidden="true" className="size-3.5" />}
                                     </button>
                                     <button
                                       type="button"
+                                      aria-pressed={excluida}
                                       onClick={() => onToggleExcluirPaquete(sec.paquete)}
                                       title={excluida ? "Volver a incluir" : "Excluir esta sección"}
-                                      aria-label={excluida ? "Volver a incluir" : `Excluir ${sec.seccion}`}
+                                      aria-label={excluida ? `Volver a incluir ${sec.seccion}` : `Excluir ${sec.seccion}`}
                                       className={cx(
-                                        "grid size-7 place-items-center rounded-lg transition-colors",
+                                        "grid size-9 place-items-center rounded-lg transition-colors",
                                         excluida
                                           ? "bg-danger-soft text-danger"
                                           : "text-fg-3 hover:bg-danger-soft hover:text-danger",
                                       )}
                                     >
-                                      <Ban className="size-3.5" />
+                                      <Ban aria-hidden="true" className="size-3.5" />
                                     </button>
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
                                     disabled={topeManual.tope}
+                                    aria-pressed={esManualActiva}
+                                    aria-label={esManualActiva ? `${sec.seccion} de ${ramo.nombre} seleccionada` : `Elegir ${sec.seccion} de ${ramo.nombre}`}
                                     onClick={() => onElegirSeccionManual(ramo.codigo, sec.paquete)}
                                     className={cx(
-                                      "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-40",
+                                      "min-h-8 shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-40",
                                       esManualActiva
                                         ? "bg-accent text-accent-fg"
                                         : "bg-surface-2 text-fg hover:bg-accent-soft hover:text-accent",
@@ -443,9 +458,10 @@ export function SelectorRamos({
       </section>
 
       {/* ── Catálogo de la oferta académica ── */}
-      <section className="card flex flex-col p-4">
+      <section className="card flex flex-col p-4" aria-labelledby="catalogo-horarios-titulo">
+        <h2 id="catalogo-horarios-titulo" className="sr-only">Catálogo de asignaturas</h2>
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-3" />
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-3" />
           <input
             type="search"
             value={busqueda}
@@ -470,7 +486,7 @@ export function SelectorRamos({
               aria-pressed={filtroCat === val}
               onClick={() => setFiltroCat(val)}
               className={cx(
-                "rounded-full px-3 py-1 text-[12px] font-semibold transition-colors",
+                "min-h-8 rounded-full px-3 py-1 text-[12px] font-semibold transition-colors",
                 filtroCat === val
                   ? "bg-accent text-accent-fg"
                   : "bg-surface-2 text-fg-2 hover:text-fg",
@@ -480,6 +496,9 @@ export function SelectorRamos({
             </button>
           ))}
         </div>
+        <p role="status" aria-live="polite" className="sr-only">
+          {catalogoFiltrado.length} {catalogoFiltrado.length === 1 ? "asignatura mostrada" : "asignaturas mostradas"}
+        </p>
 
         <ul className="mt-3 max-h-[420px] space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[460px]">
           {catalogoFiltrado.length === 0 ? (
@@ -501,6 +520,7 @@ export function SelectorRamos({
                 <li key={ramo.codigo}>
                   <button
                     type="button"
+                    aria-pressed={elegido}
                     onClick={() => onToggleRamo(ramo.codigo)}
                     title={info?.detalle}
                     className={cx(
@@ -511,6 +531,7 @@ export function SelectorRamos({
                     )}
                   >
                     <span
+                      aria-hidden="true"
                       className={cx(
                         "mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border transition-colors",
                         elegido

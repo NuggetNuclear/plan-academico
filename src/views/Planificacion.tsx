@@ -1096,7 +1096,7 @@ export function Planificacion() {
             </span>
           )}
         </div>
-        <h2 id="plan-titulo" className="mt-3 text-[24px] leading-[1.15] font-extrabold tracking-[-0.03em] sm:text-[30px]">
+        <h2 id="plan-titulo" aria-live="polite" className="mt-3 text-[24px] leading-[1.15] font-extrabold tracking-[-0.03em] sm:text-[30px]">
           {ultimo !== null ? <>Terminas la carrera el {fechaEgreso(ctx.st.semestreActual, ultimo, ctx.st.congelaciones)}</> : "No te quedan ramos por planificar"}
         </h2>
         <p className="mt-1.5 max-w-2xl text-[14.5px] font-medium text-white/85">
@@ -1326,10 +1326,11 @@ export function Planificacion() {
             {!editando && despues.length > 1 && (
               <button
                 type="button"
+                aria-pressed={expandirTodos}
                 onClick={() => setExpandirTodos((v) => !v)}
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold text-accent hover:bg-accent-soft"
               >
-                {expandirTodos ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}
+                {expandirTodos ? <ChevronsDownUp aria-hidden="true" className="size-3.5" /> : <ChevronsUpDown aria-hidden="true" className="size-3.5" />}
                 {expandirTodos ? "Plegar semestres" : "Ver todos los ramos"}
               </button>
             )}

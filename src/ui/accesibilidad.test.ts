@@ -8,6 +8,12 @@ import ofertaJSON from "../../public/oferta/eit.json";
 import { construirCurriculum } from "../core/curriculum";
 import { auditarPlanGuardado, generarPlanes, guardarPlan, planDesdeGuardado } from "../core/planner";
 import { estadoInicial } from "../core/state";
+import {
+  APARIENCIA_DEFECTO,
+  PRESETS_ACENTO,
+  PRESETS_SUPERFICIE,
+  auditarContrasteTema,
+} from "../core/tema";
 import type { MallaDef } from "../core/types";
 import { useApp } from "../store/app";
 import { sincronizar } from "../store/mutaciones";
@@ -62,7 +68,7 @@ async function auditar() {
   expect(result.violations.map((v) => ({ regla: v.id, elementos: v.nodes.map((n) => n.html) }))).toEqual([]);
 }
 
-describe("accesibilidad de las vistas", () => {
+describe("accesibilidad de las vistas", { timeout: 20_000 }, () => {
   it.each<Vista>(["inicio", "notas", "horarios", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"])("%s tiene controles identificables y estructura accesible", async (vista) => {
     useUI.setState({ vista });
     await act(async () => root.render(createElement(Shell)));
@@ -339,5 +345,123 @@ describe("accesibilidad de las vistas", () => {
     const nuevoGuardado = useApp.getState().st.planFijado!;
     expect(auditarPlanGuardado({ cur: cur!, st: useApp.getState().st }, planDesdeGuardado({ cur: cur!, st: useApp.getState().st }, nuevoGuardado)).valido).toBe(true);
     await auditar();
+  });
+
+  it("Horarios con ramos cargados, grilla semanal, secciones expandidas y modo manual es accesible", async () => {
+    localStorage.removeItem("notas.v1.horarios.estado");
+    useUI.setState({ vista: "horarios" });
+    await act(async () => root.render(createElement(Shell)));
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    // Carga automática de ramos del próximo semestre
+    const btnProx = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Próximo sem."),
+    )!;
+    expect(btnProx).toBeDefined();
+    await act(async () => btnProx.click());
+
+    // Grilla renderizada con caption accesible y encabezados de columna
+    const tabla = document.querySelector("table");
+    expect(tabla).not.toBeNull();
+    expect(tabla?.querySelector("caption")?.textContent).toContain("Horario semanal");
+    expect(tabla?.querySelectorAll('thead th[scope="col"]').length).toBeGreaterThanOrEqual(6);
+
+    // Contador de combinaciones anunciado con role="status"
+    const estadoComb = [...document.querySelectorAll('[role="status"]')].find((el) =>
+      el.textContent?.includes("Combinación"),
+    );
+    expect(estadoComb).toBeDefined();
+    await auditar();
+
+    // Expandir secciones del primer ramo seleccionado y auditar botones de fijar/excluir
+    const btnExpandir = document.querySelector<HTMLButtonElement>('button[aria-label^="Ver secciones de "]')!;
+    expect(btnExpandir).not.toBeNull();
+    expect(btnExpandir.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => btnExpandir.click());
+    expect(btnExpandir.getAttribute("aria-expanded")).toBe("true");
+    await auditar();
+
+    // Cambiar a modo Manual y auditar
+    const btnManual = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Manual")!;
+    await act(async () => btnManual.click());
+    await auditar();
+  });
+
+  it("Planificación en modos Full Cram y MEGA CRAM es accesible", async () => {
+    useUI.setState({ vista: "planificacion" });
+    await act(async () => root.render(createElement(Shell)));
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    const btnCram = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Full Cram"),
+    )!;
+    expect(btnCram).toBeDefined();
+    await act(async () => btnCram.click());
+    expect(btnCram.getAttribute("aria-pressed")).toBe("true");
+    for (const d of document.querySelectorAll("details")) d.open = true;
+    await auditar();
+
+    const btnMega = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("MEGA CRAM"),
+    )!;
+    expect(btnMega).toBeDefined();
+    await act(async () => btnMega.click());
+    expect(btnMega.getAttribute("aria-pressed")).toBe("true");
+    for (const d of document.querySelectorAll("details")) d.open = true;
+    await auditar();
+  });
+
+  it("Ayuda con todas las secciones desplegadas mantiene jerarquía de encabezados y es accesible", async () => {
+    useUI.setState({ vista: "ayuda" });
+    await act(async () => root.render(createElement(Shell)));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    for (const d of document.querySelectorAll("details")) d.open = true;
+    expect(document.querySelectorAll("h2").length).toBeGreaterThanOrEqual(5);
+    await auditar();
+  });
+
+  it("Configuración › pestaña Apariencia y popover rápido de tema en Shell son accesibles", async () => {
+    useUI.setState({ vista: "configuracion" });
+    await act(async () => root.render(createElement(Shell)));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const tabApariencia = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+      /apariencia/i.test(b.textContent ?? ""),
+    );
+    if (tabApariencia) {
+      await act(async () => tabApariencia.click());
+      expect(tabApariencia.getAttribute("aria-selected")).toBe("true");
+    }
+    await auditar();
+
+    // Abrir el popover rápido de tema y colores en Shell.tsx y auditar con axe-core
+    const btnTema = document.querySelector<HTMLButtonElement>('button[aria-label*="tema" i], button[aria-label*="colores" i]');
+    if (btnTema) {
+      await act(async () => btnTema.click());
+      await auditar();
+    }
+  });
+
+  it("todos los presets de tema y superficie cumplen WCAG 2.1 AA (>= 4.5:1) en modo claro y oscuro", () => {
+    for (const oscuro of [false, true]) {
+      for (const superficie of PRESETS_SUPERFICIE) {
+        for (const acento of PRESETS_ACENTO) {
+          const res = auditarContrasteTema(
+            { ...APARIENCIA_DEFECTO, acento: acento.id, superficie: superficie.id },
+            oscuro,
+          );
+          expect(
+            res.cumpleAA,
+            `Falla AA en ${oscuro ? "oscuro" : "claro"} / ${superficie.id} / ${acento.id} (min ${res.minimo.toFixed(2)}:1)`,
+          ).toBe(true);
+          expect(res.minimo).toBeGreaterThanOrEqual(4.5);
+          if (superficie.id === "alto-contraste") {
+            expect(
+              res.cumpleAAA,
+              `Alto contraste debe cumplir AAA en ${oscuro ? "oscuro" : "claro"} / ${acento.id} (min ${res.minimo.toFixed(2)}:1)`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
   });
 });

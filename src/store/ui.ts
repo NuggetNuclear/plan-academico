@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { APARIENCIA_DEFECTO, normalizarApariencia, type AparienciaConfig } from "../core/tema";
 
 export type Vista = "inicio" | "notas" | "horarios" | "agenda" | "malla" | "planificacion" | "simulaciones" | "estadisticas" | "configuracion" | "ayuda";
 export const VISTAS: Vista[] = ["inicio", "notas", "horarios", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"];
@@ -53,6 +54,7 @@ interface UIStore {
   wizardAbierto: boolean;
   importarAbierto: boolean;
   tema: Tema;
+  apariencia: AparienciaConfig;
   lateralCompacta: boolean;
   inicioAlAbrir: InicioAlAbrir;
   /** Ramo a enfocar al llegar a una vista (desde la paleta de comandos). */
@@ -66,6 +68,8 @@ interface UIStore {
   setWizard: (v: boolean) => void;
   setImportar: (v: boolean) => void;
   setTema: (t: Tema) => void;
+  setApariencia: (patch: Partial<AparienciaConfig>) => void;
+  resetApariencia: () => void;
   setLateralCompacta: (v: boolean) => void;
   setInicioAlAbrir: (v: InicioAlAbrir) => void;
   limpiarFoco: () => void;
@@ -94,6 +98,16 @@ function inicioPreferido(): InicioAlAbrir {
   return INICIOS_AL_ABRIR.includes(v as InicioAlAbrir) ? (v as InicioAlAbrir) : "inicio";
 }
 
+function aparienciaInicial(): AparienciaConfig {
+  const raw = leerLocal("notas.v1.apariencia");
+  if (!raw) return { ...APARIENCIA_DEFECTO };
+  try {
+    return normalizarApariencia(JSON.parse(raw));
+  } catch {
+    return { ...APARIENCIA_DEFECTO };
+  }
+}
+
 /** Sin hash en la URL, la app abre en la pantalla elegida en Ajustes. */
 export function vistaDesdeHash(): Vista {
   const h = (typeof location !== "undefined" ? location.hash : "").replace("#", "").split("/")[0] as Vista;
@@ -112,6 +126,7 @@ export const useUI = create<UIStore>((set, get) => ({
   wizardAbierto: false,
   importarAbierto: false,
   tema: (leerLocal("notas.v1.tema") as Tema) || "sistema",
+  apariencia: aparienciaInicial(),
   lateralCompacta: leerLocal("notas.v1.lateral") === "compacta",
   inicioAlAbrir: inicioPreferido(),
   foco: null,
@@ -138,6 +153,15 @@ export const useUI = create<UIStore>((set, get) => ({
   setTema(t) {
     escribirLocal("notas.v1.tema", t);
     set({ tema: t });
+  },
+  setApariencia(patch) {
+    const siguiente = normalizarApariencia({ ...get().apariencia, ...patch });
+    escribirLocal("notas.v1.apariencia", JSON.stringify(siguiente));
+    set({ apariencia: siguiente });
+  },
+  resetApariencia() {
+    escribirLocal("notas.v1.apariencia", null);
+    set({ apariencia: { ...APARIENCIA_DEFECTO } });
   },
   setLateralCompacta(v) {
     escribirLocal("notas.v1.lateral", v ? "compacta" : "normal");

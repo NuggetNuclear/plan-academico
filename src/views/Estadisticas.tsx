@@ -197,7 +197,7 @@ export function Estadisticas() {
                       {a.area === reforzar && <Insignia tono="warn">A reforzar</Insignia>}
                     </span>
                   </span>
-                  <span className="relative h-2.5 rounded-full bg-surface-3">
+                  <span aria-hidden="true" className="relative h-2.5 rounded-full bg-surface-3">
                     <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${((a.prom - 1) / 6) * 100}%`, background: colorArea(ctx.cur, a.area) }} />
                     <span className="absolute -inset-y-1 w-px bg-fg-3" style={{ left: "50%" }} title="4,0" />
                   </span>

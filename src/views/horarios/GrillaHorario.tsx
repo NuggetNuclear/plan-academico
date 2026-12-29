@@ -110,6 +110,7 @@ export function GrillaHorario({
   }, [mapa]);
 
   const diaActivo: DiaSemana = diasVisibles.some((d) => d.id === diaMovil) ? diaMovil : "LU";
+  const diaActivoNombre = diasVisibles.find((d) => d.id === diaActivo)?.nombre ?? diaActivo;
 
   return (
     <div className="space-y-3">
@@ -121,10 +122,11 @@ export function GrillaHorario({
           </span>
           <button
             type="button"
+            aria-pressed={vistaMovil === "semana"}
             onClick={() => setVistaMovil((v) => (v === "dia" ? "semana" : "dia"))}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 text-[12px] font-semibold text-fg-2 hover:text-fg"
           >
-            {vistaMovil === "dia" ? <Grid2x2 className="size-3.5" /> : <List className="size-3.5" />}
+            {vistaMovil === "dia" ? <Grid2x2 aria-hidden="true" className="size-3.5" /> : <List aria-hidden="true" className="size-3.5" />}
             <span>{vistaMovil === "dia" ? "Ver semana" : "Ver por día"}</span>
           </button>
         </div>
@@ -133,7 +135,7 @@ export function GrillaHorario({
           role="tablist"
           aria-label="Días de la semana"
         >
-          {diasVisibles.map((d) => {
+          {diasVisibles.map((d, idxDia) => {
             const activo = vistaMovil === "dia" && diaActivo === d.id;
             const n = conteoPorDia[d.id];
             return (
@@ -141,18 +143,34 @@ export function GrillaHorario({
                 key={d.id}
                 type="button"
                 role="tab"
+                id={`tab-dia-${d.id}`}
                 aria-selected={activo}
+                aria-label={`${d.nombre}, ${n > 0 ? `${n} ${n === 1 ? "bloque" : "bloques"}` : "sin clases"}`}
                 onClick={() => {
                   setDiaMovil(d.id);
                   setVistaMovil("dia");
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    const sig = diasVisibles[(idxDia + 1) % diasVisibles.length];
+                    setDiaMovil(sig.id);
+                    setVistaMovil("dia");
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const ant = diasVisibles[(idxDia - 1 + diasVisibles.length) % diasVisibles.length];
+                    setDiaMovil(ant.id);
+                    setVistaMovil("dia");
+                  }
+                }}
                 className={cx(
-                  "flex flex-col items-center justify-center rounded-2xl px-1 py-1.5 text-[12px] font-bold transition-colors",
+                  "flex min-h-11 flex-col items-center justify-center rounded-2xl px-1 py-1.5 text-[12px] font-bold transition-colors",
                   activo ? "bg-accent text-accent-fg shadow-soft" : "bg-surface-2 text-fg-2 hover:text-fg",
                 )}
               >
-                <span>{d.corto}</span>
+                <span aria-hidden="true">{d.corto}</span>
                 <span
+                  aria-hidden="true"
                   className={cx(
                     "mt-0.5 text-[10px] font-semibold tabular",
                     activo ? "text-accent-fg/85" : n > 0 ? "text-accent" : "text-fg-3",
@@ -168,7 +186,11 @@ export function GrillaHorario({
 
       {/* ── Vista móvil por día (timeline vertical táctil) ── */}
       {vistaMovil === "dia" && (
-        <div className="space-y-1.5 md:hidden">
+        <div
+          role="tabpanel"
+          aria-labelledby={`tab-dia-${diaActivo}`}
+          className="space-y-1.5 md:hidden"
+        >
           {bloquesVisibles.map((b) => {
             const k = claveBloque(diaActivo, b.id);
             const items = mapa.get(k) ?? [];
@@ -203,6 +225,7 @@ export function GrillaHorario({
                             key={`${sec.paquete}-${idx}`}
                             type="button"
                             onClick={() => onClickRamo?.(sec.codigo)}
+                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
                             style={{
                               backgroundColor: `color-mix(in srgb, ${color} 13%, var(--surface))`,
                               borderColor: `color-mix(in srgb, ${color} 34%, transparent)`,
@@ -247,11 +270,17 @@ export function GrillaHorario({
                     <button
                       type="button"
                       onClick={() => onToggleBloqueo(k)}
+                      aria-pressed={bloqueado}
+                      aria-label={
+                        bloqueado
+                          ? `Desbloquear ${diaActivoNombre} bloque ${b.id}`
+                          : `Bloquear ${diaActivoNombre} bloque ${b.id}`
+                      }
                       className="flex h-full min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-[12px] font-medium text-fg-3 transition-colors hover:bg-surface hover:text-fg-2"
                     >
                       {bloqueado ? (
                         <span className="inline-flex items-center gap-1.5 font-semibold text-danger">
-                          <Ban className="size-3.5" /> Bloqueado (toca para liberar)
+                          <Ban aria-hidden="true" className="size-3.5" /> Bloqueado (toca para liberar)
                         </span>
                       ) : (
                         <span>Libre · toca para bloquear</span>
@@ -269,14 +298,16 @@ export function GrillaHorario({
       <div className={cx(vistaMovil === "semana" ? "block" : "hidden md:block")}>
         <div className="scroll-x rounded-2xl border border-line bg-surface">
           <table className="w-full min-w-[620px] border-collapse table-fixed">
+            <caption className="sr-only">Horario semanal de clases</caption>
             <thead>
               <tr className="border-b border-line bg-surface-2/70">
-                <th className="w-[82px] px-2 py-2.5 text-center text-[11px] font-bold tracking-wide text-fg-3 uppercase">
+                <th scope="col" className="w-[82px] px-2 py-2.5 text-center text-[11px] font-bold tracking-wide text-fg-3 uppercase">
                   Bloque
                 </th>
                 {diasVisibles.map((d) => (
                   <th
                     key={d.id}
+                    scope="col"
                     className="border-l border-line px-2 py-2.5 text-center text-[12px] font-bold text-fg"
                   >
                     <span className="hidden sm:inline">{d.nombre}</span>
@@ -322,6 +353,7 @@ export function GrillaHorario({
                                 key={`${sec.paquete}-${idx}`}
                                 type="button"
                                 onClick={() => onClickRamo?.(sec.codigo)}
+                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
                                 title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
                                 style={{
                                   backgroundColor: `color-mix(in srgb, ${color} ${opcional ? "8%" : "13%"}, var(--surface))`,
@@ -385,6 +417,7 @@ export function GrillaHorario({
                             <button
                               type="button"
                               onClick={() => onToggleBloqueo(k)}
+                              aria-pressed={bloqueado}
                               aria-label={
                                 bloqueado
                                   ? `Desbloquear ${d.nombre} bloque ${b.id}`
@@ -399,7 +432,7 @@ export function GrillaHorario({
                             >
                               {bloqueado ? (
                                 <>
-                                  <Ban className="size-3.5" />
+                                  <Ban aria-hidden="true" className="size-3.5" />
                                   <span className="mt-0.5 text-[9.5px]">Bloqueado</span>
                                 </>
                               ) : (
@@ -429,6 +462,7 @@ export function GrillaHorario({
           <Boton
             variante="fantasma"
             tamano="sm"
+            aria-pressed={mostrarTarde}
             icono={mostrarTarde ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             onClick={() => setMostrarTarde((v) => !v)}
           >

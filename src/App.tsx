@@ -1,5 +1,6 @@
 import { GraduationCap, Loader2, RefreshCw } from "lucide-react";
 import { useEffect } from "react";
+import { aplicarApariencia } from "./core/tema";
 import { useApp } from "./store/app";
 import { useUI, vistaDesdeHash, toast } from "./store/ui";
 import { HostDialogos, Toaster } from "./ui/overlays";
@@ -12,16 +13,18 @@ import { ImportarUDP } from "./views/ImportarUDP";
 
 function useTema() {
   const tema = useUI((s) => s.tema);
+  const apariencia = useUI((s) => s.apariencia);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     const aplicar = () => {
       const oscuro = tema === "oscuro" || (tema === "sistema" && mq.matches);
       document.documentElement.classList.toggle("dark", oscuro);
+      aplicarApariencia(apariencia, oscuro);
     };
     aplicar();
     mq.addEventListener("change", aplicar);
     return () => mq.removeEventListener("change", aplicar);
-  }, [tema]);
+  }, [tema, apariencia]);
 }
 
 function useAtajos() {

@@ -47,9 +47,9 @@ function SimuladorPPA() {
     <Tarjeta>
       <div className="grid gap-5 md:grid-cols-2">
         <div>
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-fg-2">
-            <Gauge className="size-4 text-accent" /> Simulador de PPA
-          </p>
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-fg-2">
+            <Gauge aria-hidden="true" className="size-4 text-accent" /> Simulador de PPA
+          </h2>
           <p className="mt-1 text-[13.5px]">
             Si cierras el semestre con <strong className="text-accent tabular">{fmtNota(nota)}</strong> en tus {enCurso} créditos en curso, tu PPA queda en{" "}
             <strong className={cx("tabular", simulado !== null && simulado < NOTA_APROB ? "text-danger" : "text-fg")}>{fmtNota(simulado, 3)}</strong>
@@ -70,6 +70,7 @@ function SimuladorPPA() {
             style={{ ["--avance" as string]: `${((nota - 1) / 6) * 100}%` }}
             onChange={(e) => setNota(Number(e.target.value))}
             aria-label="Nota promedio simulada para el semestre"
+            aria-valuetext={`${fmtNota(nota)} de nota promedio`}
           />
           <div className="mt-1 flex justify-between text-[10.5px] text-fg-3 tabular">
             <span>1,0</span>
@@ -89,9 +90,9 @@ function SimuladorPPA() {
           </p>
         </div>
         <div className="rounded-2xl bg-surface-2 p-4">
-          <p className="flex items-center gap-2 text-[13px] font-semibold text-fg-2">
-            <Target className="size-4 text-accent" /> Meta de PPA al titularte
-          </p>
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-fg-2">
+            <Target aria-hidden="true" className="size-4 text-accent" /> Meta de PPA al titularte
+          </h2>
           <div className="mt-2 flex items-center gap-2">
             <span className="text-[13px] text-fg-2">Quiero egresar con</span>
             <CampoNumero

@@ -1,5 +1,34 @@
-import { Check, CheckCircle2, DatabaseBackup, Download, IdCard, Laptop, Layers, Moon, Palette, RefreshCw, Share, SquarePlus, Sun } from "lucide-react";
-import { useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  DatabaseBackup,
+  Download,
+  IdCard,
+  Laptop,
+  Layers,
+  Moon,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Share,
+  ShieldCheck,
+  SquarePlus,
+  Sun,
+} from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import {
+  auditarContrasteTema,
+  derivarTokensTema,
+  esAparienciaDefecto,
+  normalizarHex,
+  PALETAS_RAMOS,
+  PRESETS_ACENTO,
+  PRESETS_SUPERFICIE,
+  textoSobreFondo,
+  type PaletaRamosId,
+  type PresetSuperficieId,
+  type RadioEstilo,
+} from "../core/tema";
 import { MALLAS_DISPONIBLES, opcionMalla, useApp } from "../store/app";
 import { INICIOS_AL_ABRIR, toast, useUI, type InicioAlAbrir, type Tema } from "../store/ui";
 import { buscarActualizacion, formaInstalar, instalar, usePWA } from "../pwa";
@@ -101,46 +130,468 @@ function AlAbrir() {
   );
 }
 
+const NOMBRE_SUPERFICIE: Record<PresetSuperficieId, string> = {
+  estandar: "Estándar",
+  minimal: "Minimal",
+  calido: "Papel cálido",
+  amoled: "AMOLED",
+  "alto-contraste": "Alto contraste AAA",
+};
+
+const NOMBRE_PALETA_RAMOS: Record<PaletaRamosId, string> = {
+  daltonismo: "Estándar daltónico",
+  pastel: "Pastel",
+  vibrante: "Vibrante",
+  monocromo: "Monocromo",
+};
+
+const OPCIONES_RADIO: { valor: RadioEstilo; nombre: string; detalle: string; muestra: string }[] = [
+  { valor: "suave", nombre: "Suave", detalle: "Bordes amplios y orgánicos", muestra: "rounded-2xl" },
+  { valor: "clasico", nombre: "Clásico", detalle: "Equilibrado y limpio", muestra: "rounded-lg" },
+  { valor: "compacto", nombre: "Compacto", detalle: "Bordes precisos y densos", muestra: "rounded" },
+];
+
+const RE_HEX_VALIDO = /^#?[0-9a-f]{3}([0-9a-f]{3})?$/i;
+
+function useEsOscuro(tema: Tema): boolean {
+  const [sistemaOscuro, setSistemaOscuro] = useState(
+    () => typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia === "undefined") return;
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const actualizar = () => setSistemaOscuro(mq.matches);
+    mq.addEventListener?.("change", actualizar);
+    return () => mq.removeEventListener?.("change", actualizar);
+  }, []);
+  return tema === "oscuro" || (tema === "sistema" && sistemaOscuro);
+}
+
 function Apariencia() {
   const tema = useUI((s) => s.tema);
   const setTema = useUI((s) => s.setTema);
+  const apariencia = useUI((s) => s.apariencia);
+  const setApariencia = useUI((s) => s.setApariencia);
+  const resetApariencia = useUI((s) => s.resetApariencia);
   const compacta = useUI((s) => s.lateralCompacta);
   const setCompacta = useUI((s) => s.setLateralCompacta);
-  const opciones: { valor: Tema; texto: string; icono: React.ReactNode }[] = [
-    { valor: "claro", texto: "Claro", icono: <Sun className="size-5" /> },
-    { valor: "oscuro", texto: "Oscuro", icono: <Moon className="size-5" /> },
-    { valor: "sistema", texto: "Según el sistema", icono: <Laptop className="size-5" /> },
+
+  const oscuro = useEsOscuro(tema);
+  const pickerId = useId();
+  const hexId = useId();
+  const hexAyudaId = useId();
+
+  const [hexTexto, setHexTexto] = useState(apariencia.acentoCustom);
+  const [hexAnterior, setHexAnterior] = useState(apariencia.acentoCustom);
+  if (hexAnterior !== apariencia.acentoCustom) {
+    setHexAnterior(apariencia.acentoCustom);
+    setHexTexto(apariencia.acentoCustom);
+  }
+
+  const auditoria = useMemo(() => auditarContrasteTema(apariencia, oscuro), [apariencia, oscuro]);
+  const tokensActivos = useMemo(() => derivarTokensTema(apariencia, oscuro), [apariencia, oscuro]);
+  const esDefecto = esAparienciaDefecto(apariencia) && tema === "sistema";
+
+  const parAcentoTarjeta = auditoria.pares.find((p) => p.id === "accent-surface");
+  const parBotonAcento = auditoria.pares.find((p) => p.id === "accent-fg");
+  const parTextoFondo = auditoria.pares.find((p) => p.id === "fg-bg");
+
+  const hexInvalido = hexTexto.trim().length > 0 && !RE_HEX_VALIDO.test(hexTexto.trim());
+  const colorAjustado =
+    apariencia.acento === "personalizado" &&
+    tokensActivos["--accent"].toLowerCase() !== normalizarHex(apariencia.acentoCustom).toLowerCase();
+
+  const opcionesModo: { valor: Tema; texto: string; detalle: string; icono: React.ReactNode }[] = [
+    { valor: "claro", texto: "Claro", detalle: "Fondo luminoso de día", icono: <Sun aria-hidden="true" className="size-5" /> },
+    { valor: "oscuro", texto: "Oscuro", detalle: "Descansa la vista de noche", icono: <Moon aria-hidden="true" className="size-5" /> },
+    { valor: "sistema", texto: "Según el sistema", detalle: "Sigue a tu dispositivo", icono: <Laptop aria-hidden="true" className="size-5" /> },
   ];
+
+  const onCambioHex = (valor: string) => {
+    setHexTexto(valor);
+    if (RE_HEX_VALIDO.test(valor.trim())) {
+      setApariencia({ acento: "personalizado", acentoCustom: normalizarHex(valor) });
+    }
+  };
+
+  const onBlurHex = () => {
+    if (!RE_HEX_VALIDO.test(hexTexto.trim())) {
+      setHexTexto(apariencia.acentoCustom);
+    } else {
+      const normalizado = normalizarHex(hexTexto);
+      setHexTexto(normalizado);
+      setApariencia({ acento: "personalizado", acentoCustom: normalizado });
+    }
+  };
+
+  const onRestablecer = () => {
+    resetApariencia();
+    setTema("sistema");
+    toast("Apariencia restablecida a los valores por defecto.");
+  };
+
   return (
-    <Tarjeta className="space-y-6">
-      <AlAbrir />
-      <div className="border-t border-line pt-5">
-      <fieldset>
-        <legend className="text-[15px] font-bold">Tema</legend>
-        <p className="mt-0.5 text-[13px] text-fg-2">«Según el sistema» cambia solo cuando tu dispositivo pasa a modo oscuro.</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          {opciones.map((o) => (
-            <label
-              key={o.valor}
-              className={cx(
-                "flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-[14px] font-semibold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent",
-                tema === o.valor ? "bg-accent text-accent-fg" : "bg-surface-2 hover:bg-surface-3",
-              )}
-            >
-              <input type="radio" name="tema" className="sr-only" checked={tema === o.valor} onChange={() => setTema(o.valor)} />
-              {o.icono}
-              {o.texto}
-            </label>
-          ))}
+    <>
+      <Tarjeta className="space-y-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
+              <Palette aria-hidden="true" className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-[16px] font-bold tracking-tight">Apariencia y colores</h2>
+              <p className="mt-0.5 text-[13px] text-fg-2">
+                Personaliza el modo, la superficie, el color de acento y la paleta de tus ramos con contraste WCAG verificado en tiempo real.
+              </p>
+            </div>
+          </div>
+          <Boton
+            tamano="sm"
+            variante="secundario"
+            icono={<RotateCcw aria-hidden="true" className="size-3.5" />}
+            disabled={esDefecto}
+            onClick={onRestablecer}
+          >
+            Restablecer apariencia
+          </Boton>
         </div>
-      </fieldset>
-      </div>
-      <div className="hidden border-t border-line pt-5 lg:block">
-        <p className="text-[15px] font-bold">Barra lateral</p>
-        <p className="mt-0.5 mb-3 text-[13px] text-fg-2">Muestra solo los íconos para dejar más espacio al contenido.</p>
-        <Interruptor checked={compacta} onChange={setCompacta} etiqueta="Barra lateral compacta" />
-      </div>
-    </Tarjeta>
+
+        {/* 1. Modo de color */}
+        <section aria-labelledby="apariencia-modo" className="space-y-2.5 border-t border-line pt-5">
+          <div>
+            <h3 id="apariencia-modo" className="text-[14.5px] font-bold">Modo de color</h3>
+            <p className="mt-0.5 text-[12.5px] text-fg-2">«Según el sistema» cambia automáticamente cuando tu dispositivo pasa a modo oscuro.</p>
+          </div>
+          <div role="group" aria-labelledby="apariencia-modo" className="grid gap-2.5 sm:grid-cols-3">
+            {opcionesModo.map((o) => {
+              const activo = tema === o.valor;
+              return (
+                <button
+                  key={o.valor}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setTema(o.valor)}
+                  className={cx(
+                    "flex min-h-14 items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors",
+                    activo
+                      ? "border-accent bg-accent text-accent-fg shadow-soft"
+                      : "border-line bg-surface-2 text-fg hover:bg-surface-3",
+                  )}
+                >
+                  {o.icono}
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-bold leading-tight">{o.texto}</span>
+                    <span className={cx("mt-0.5 block text-[11.5px]", activo ? "opacity-90" : "text-fg-2")}>{o.detalle}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 2. Estilo de superficie */}
+        <section aria-labelledby="apariencia-superficie" className="space-y-2.5 border-t border-line pt-5">
+          <div>
+            <h3 id="apariencia-superficie" className="text-[14.5px] font-bold">Superficie y atmósfera</h3>
+            <p className="mt-0.5 text-[12.5px] text-fg-2">Elige la base visual de fondos y tarjetas. Alto contraste garantiza WCAG AAA (≥ 7:1).</p>
+          </div>
+          <div role="group" aria-labelledby="apariencia-superficie" className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {PRESETS_SUPERFICIE.map((preset) => {
+              const activa = apariencia.superficie === preset.id;
+              const vistaTokens = oscuro ? preset.oscuro : preset.claro;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={activa}
+                  onClick={() => setApariencia({ superficie: preset.id })}
+                  className={cx(
+                    "flex flex-col gap-2.5 rounded-2xl border p-3 text-left transition-colors",
+                    activa
+                      ? "border-accent bg-accent-soft/70 ring-1 ring-accent"
+                      : "border-line bg-surface-2 hover:bg-surface-3",
+                  )}
+                >
+                  {/* Mini visual swatch preview */}
+                  <div
+                    aria-hidden="true"
+                    style={{ backgroundColor: vistaTokens.bg, borderColor: vistaTokens.line }}
+                    className="flex items-center gap-2 rounded-xl border p-2"
+                  >
+                    <div
+                      style={{ backgroundColor: vistaTokens.surface, borderColor: vistaTokens.line }}
+                      className="flex flex-1 flex-col gap-1.5 rounded-lg border p-2"
+                    >
+                      <span style={{ backgroundColor: vistaTokens.fg }} className="block h-1.5 w-3/4 rounded-full" />
+                      <span style={{ backgroundColor: vistaTokens.fg2 }} className="block h-1.5 w-1/2 rounded-full opacity-80" />
+                    </div>
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span style={{ backgroundColor: tokensActivos["--accent"] }} className="block size-3.5 rounded-full" />
+                      <span style={{ backgroundColor: vistaTokens.ok }} className="block size-2.5 rounded-full" />
+                    </div>
+                  </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-[13.5px] font-bold text-fg">{NOMBRE_SUPERFICIE[preset.id]}</span>
+                      <span className="mt-0.5 block text-[11.5px] leading-snug text-fg-2">{preset.descripcion}</span>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                        activa ? "border-accent bg-accent text-accent-fg" : "border-line-strong bg-surface",
+                      )}
+                    >
+                      {activa && <Check className="size-3 stroke-[3]" />}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. Color de acento personalizado + Live WCAG contrast + Preview */}
+        <section aria-labelledby="apariencia-acento" className="space-y-3.5 border-t border-line pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 id="apariencia-acento" className="text-[14.5px] font-bold">Color de acento personalizado</h3>
+              <p className="mt-0.5 text-[12.5px] text-fg-2">
+                Elige un preset o cualquier color hexadecimal. Ajustamos automáticamente la legibilidad para cumplir WCAG.
+              </p>
+            </div>
+            <div
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-3 py-1 text-[12px] font-bold text-ok"
+            >
+              <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>
+                {auditoria.nivelGlobal} {auditoria.minimo.toFixed(1)}:1 ✓
+              </span>
+            </div>
+          </div>
+
+          {/* Curated swatches */}
+          <div role="group" aria-label="Colores de acento predefinidos" className="flex flex-wrap items-center gap-2.5">
+            {PRESETS_ACENTO.map((preset) => {
+              const color = oscuro ? preset.oscuro : preset.claro;
+              const activo = apariencia.acento === preset.id;
+              const fgCheck = textoSobreFondo(color);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-label={`Color de acento ${preset.nombre}`}
+                  aria-pressed={activo}
+                  title={preset.nombre}
+                  onClick={() => setApariencia({ acento: preset.id })}
+                  className={cx(
+                    "inline-flex min-h-10 items-center gap-2 rounded-full border px-2.5 py-1 text-[12.5px] font-semibold transition-colors",
+                    activo
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-line bg-surface-2 text-fg hover:bg-surface-3",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: color, color: fgCheck }}
+                    className="grid size-6 shrink-0 place-items-center rounded-full shadow-xs"
+                  >
+                    {activo && <Check className="size-3.5 stroke-[3]" />}
+                  </span>
+                  <span>{preset.nombre}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Native color picker + editable #RRGGBB hex input */}
+          <div className="grid gap-3 rounded-2xl border border-line bg-surface-2 p-3.5 sm:grid-cols-2">
+            <div className="flex items-center gap-3">
+              <div className="relative shrink-0">
+                <input
+                  id={pickerId}
+                  type="color"
+                  value={normalizarHex(apariencia.acentoCustom)}
+                  onChange={(e) => {
+                    const hex = normalizarHex(e.target.value);
+                    setHexTexto(hex);
+                    setApariencia({ acento: "personalizado", acentoCustom: hex });
+                  }}
+                  className="size-11 cursor-pointer rounded-xl border border-line-strong bg-surface p-1"
+                />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor={pickerId} className="block text-[13px] font-bold text-fg">
+                  Selector libre de color
+                </label>
+                <p className="text-[11.5px] text-fg-2">
+                  {apariencia.acento === "personalizado"
+                    ? `Activo: ${normalizarHex(apariencia.acentoCustom).toUpperCase()}`
+                    : "Toca para elegir cualquier tono"}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor={hexId} className="block text-[12.5px] font-bold text-fg">
+                Código hexadecimal (#RRGGBB)
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id={hexId}
+                  type="text"
+                  inputMode="text"
+                  spellCheck={false}
+                  maxLength={7}
+                  value={hexTexto}
+                  aria-invalid={hexInvalido}
+                  aria-describedby={hexAyudaId}
+                  placeholder="#5b47f0"
+                  onChange={(e) => onCambioHex(e.target.value)}
+                  onBlur={onBlurHex}
+                  className={cx("input py-1.5 font-mono text-[13px] uppercase", hexInvalido && "border-danger")}
+                />
+              </div>
+              <p id={hexAyudaId} className={cx("mt-1 text-[11.5px]", hexInvalido ? "font-semibold text-danger" : "text-fg-2")}>
+                {hexInvalido
+                  ? "Ingresa un color válido de 3 o 6 dígitos (ej. #5b47f0)."
+                  : colorAjustado
+                    ? `Ajustado a ${tokensActivos["--accent"].toUpperCase()} para mantener contraste legible.`
+                    : "Acepta formatos #RGB o #RRGGBB."}
+              </p>
+            </div>
+          </div>
+
+          {/* Live preview strip + key WCAG ratios */}
+          <div className="rounded-2xl border border-line bg-bg p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11.5px] font-bold tracking-wide text-fg-2 uppercase">Vista previa en vivo</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-semibold text-fg-2">
+                {parTextoFondo && <span>Texto {parTextoFondo.ratio.toFixed(1)}:1</span>}
+                {parAcentoTarjeta && <span>Acento {parAcentoTarjeta.ratio.toFixed(1)}:1</span>}
+                {parBotonAcento && <span>Botón {parBotonAcento.ratio.toFixed(1)}:1</span>}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3.5">
+              <span className="inline-flex min-h-9 items-center justify-center rounded-full bg-accent px-4 py-1.5 text-[13px] font-semibold text-accent-fg shadow-soft">
+                Guardar cambios
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-1 text-[12px] font-semibold text-accent">
+                Semestre activo
+              </span>
+              <span className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-1.5 text-[12px] font-semibold text-fg">
+                <span aria-hidden="true" style={{ backgroundColor: tokensActivos["--s1"] }} className="h-4 w-1.5 rounded-full" />
+                <span>CIT-2100 · Lun 08:30</span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Paleta de colores para ramos */}
+        <section aria-labelledby="apariencia-paleta" className="space-y-2.5 border-t border-line pt-5">
+          <div>
+            <h3 id="apariencia-paleta" className="text-[14.5px] font-bold">Paleta de colores para ramos (Malla y Horarios)</h3>
+            <p className="mt-0.5 text-[12.5px] text-fg-2">Colores categóricos usados para diferenciar ramos en tu horario y áreas en tu malla.</p>
+          </div>
+          <div role="group" aria-labelledby="apariencia-paleta" className="grid gap-2.5 sm:grid-cols-2">
+            {PALETAS_RAMOS.map((paleta) => {
+              const activa = apariencia.paletaRamos === paleta.id;
+              const colores = oscuro ? paleta.oscuro : paleta.claro;
+              return (
+                <button
+                  key={paleta.id}
+                  type="button"
+                  aria-pressed={activa}
+                  onClick={() => setApariencia({ paletaRamos: paleta.id })}
+                  className={cx(
+                    "flex flex-col gap-2.5 rounded-2xl border p-3.5 text-left transition-colors",
+                    activa
+                      ? "border-accent bg-accent-soft/70 ring-1 ring-accent"
+                      : "border-line bg-surface-2 hover:bg-surface-3",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-[13.5px] font-bold text-fg">{NOMBRE_PALETA_RAMOS[paleta.id]}</span>
+                      <span className="mt-0.5 block text-[11.5px] text-fg-2">{paleta.descripcion}</span>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                        activa ? "border-accent bg-accent text-accent-fg" : "border-line-strong bg-surface",
+                      )}
+                    >
+                      {activa && <Check className="size-3 stroke-[3]" />}
+                    </span>
+                  </div>
+                  <div aria-hidden="true" className="grid grid-cols-8 gap-1.5">
+                    {colores.map((c, idx) => (
+                      <span
+                        key={idx}
+                        style={{ backgroundColor: c }}
+                        className="h-5 rounded-md border border-black/10 dark:border-white/10"
+                      />
+                    ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 5. Estilo de esquinas */}
+        <section aria-labelledby="apariencia-radio" className="space-y-2.5 border-t border-line pt-5">
+          <div>
+            <h3 id="apariencia-radio" className="text-[14.5px] font-bold">Estilo de esquinas</h3>
+            <p className="mt-0.5 text-[12.5px] text-fg-2">Ajusta el redondeado de tarjetas, campos y controles.</p>
+          </div>
+          <div role="group" aria-labelledby="apariencia-radio" className="grid grid-cols-3 gap-2.5">
+            {OPCIONES_RADIO.map((op) => {
+              const activo = apariencia.radio === op.valor;
+              return (
+                <button
+                  key={op.valor}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setApariencia({ radio: op.valor })}
+                  className={cx(
+                    "flex flex-col items-start gap-2 rounded-2xl border p-3 text-left transition-colors",
+                    activo
+                      ? "border-accent bg-accent-soft/70 ring-1 ring-accent"
+                      : "border-line bg-surface-2 hover:bg-surface-3",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cx(
+                      "block size-7 border-2",
+                      op.muestra,
+                      activo ? "border-accent bg-accent-soft" : "border-fg-3 bg-surface",
+                    )}
+                  />
+                  <div>
+                    <span className="block text-[13.5px] font-bold text-fg">{op.nombre}</span>
+                    <span className="mt-0.5 hidden text-[11.5px] text-fg-2 sm:block">{op.detalle}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </Tarjeta>
+
+      <Tarjeta className="space-y-6">
+        <AlAbrir />
+        <div className="hidden border-t border-line pt-5 lg:block">
+          <h2 className="text-[15px] font-bold">Barra lateral</h2>
+          <p className="mt-0.5 mb-3 text-[13px] text-fg-2">Muestra solo los íconos para dejar más espacio al contenido.</p>
+          <Interruptor checked={compacta} onChange={setCompacta} etiqueta="Barra lateral compacta" />
+        </div>
+      </Tarjeta>
+    </>
   );
 }
 
@@ -221,11 +672,26 @@ function SelectorMallaCard() {
 }
 
 export function Configuracion() {
-  const [pestana, setPestanaEstado] = useState<Pestana>(recordada);
+  const foco = useUI((s) => s.foco);
+  const limpiarFoco = useUI((s) => s.limpiarFoco);
+  const [pestana, setPestanaEstado] = useState<Pestana>(() => {
+    if (foco?.vista === "configuracion" && foco.id === "apariencia") {
+      recordada = "apariencia";
+      return "apariencia";
+    }
+    return recordada;
+  });
   const setPestana = (p: Pestana) => {
     recordada = p;
     setPestanaEstado(p);
   };
+  useEffect(() => {
+    if (foco?.vista === "configuracion" && foco.id === "apariencia") {
+      recordada = "apariencia";
+      setPestanaEstado("apariencia");
+      limpiarFoco();
+    }
+  }, [foco, limpiarFoco]);
   return (
     <div className="space-y-5">
       <Pestanas
@@ -252,9 +718,9 @@ export function Configuracion() {
           </Tarjeta>
         ) : (
           <div className="space-y-4">
+            <Apariencia />
             <InstalarApp />
             <Actualizaciones />
-            <Apariencia />
           </div>
         )}
       </PanelPestana>

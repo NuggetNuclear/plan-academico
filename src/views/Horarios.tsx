@@ -572,7 +572,7 @@ export function Horarios() {
       {/* ── Switcher móvil sticky (Ramos / Horario / Paquetes) ── */}
       {oferta && (
         <div className="sticky top-[62px] z-20 -mx-1 bg-bg/90 px-1 py-1.5 backdrop-blur-md lg:hidden">
-          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 shadow-soft">
+          <div role="group" aria-label="Secciones del generador de horarios" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 shadow-soft">
             {(
               [
                 ["ramos", `Ramos (${seleccionadosValidos.length})`],
@@ -591,7 +591,7 @@ export function Horarios() {
                 aria-pressed={pestanaMovil === id}
                 onClick={() => setPestanaMovil(id)}
                 className={cx(
-                  "rounded-xl py-2 text-[12.5px] font-bold transition-colors",
+                  "min-h-10 rounded-xl py-2 text-[12.5px] font-bold transition-colors",
                   pestanaMovil === id
                     ? "bg-accent text-accent-fg shadow-soft"
                     : "text-fg-2 hover:text-fg",
@@ -773,11 +773,17 @@ export function Horarios() {
                             i > 0 ? i - 1 : resultadoAuto.horarios.length - 1,
                           )
                         }
-                        className="grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
+                        className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
                       >
-                        <ChevronLeft className="size-4" />
+                        <ChevronLeft aria-hidden="true" className="size-4" />
                       </button>
-                      <span className="min-w-[84px] text-center font-mono text-[12.5px] font-bold text-fg tabular">
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className="min-w-[84px] text-center font-mono text-[12.5px] font-bold text-fg tabular"
+                      >
+                        <span className="sr-only">Combinación </span>
                         {indiceSeguro + 1} / {resultadoAuto.horarios.length}
                         {resultadoAuto.truncado ? "+" : ""}
                       </span>
@@ -787,9 +793,9 @@ export function Horarios() {
                         onClick={() =>
                           setIndiceAuto((i) => (i + 1) % resultadoAuto.horarios.length)
                         }
-                        className="grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
+                        className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
                       >
-                        <ChevronRight className="size-4" />
+                        <ChevronRight aria-hidden="true" className="size-4" />
                       </button>
                     </div>
                   )}
@@ -811,7 +817,7 @@ export function Horarios() {
                         title={p.descripcion}
                         onClick={() => togglePresetGod(p.id)}
                         className={cx(
-                          "shrink-0 rounded-full border px-3 py-1 text-[12px] font-bold transition-colors",
+                          "min-h-9 shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-colors",
                           activo
                             ? "border-accent bg-accent text-accent-fg shadow-soft"
                             : "border-line-strong bg-surface text-fg-2 hover:border-accent/50 hover:text-fg",
@@ -888,77 +894,79 @@ export function Horarios() {
                     semestre planificado.
                   </Vacio>
                 ) : modo === "auto" && resultadoAuto.horarios.length === 0 ? (
-                  <Aviso tono="warn" icono={<Filter className="size-4" />}>
-                    <div className="space-y-2">
-                      <p className="font-bold">
-                        {resultadoAuto.ramoSinOpciones
-                          ? `El ramo ${resultadoAuto.ramoSinOpciones} no tiene secciones disponibles con los filtros actuales.`
-                          : "No existe ninguna combinación sin topes para estos ramos con los filtros actuales."}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {tienePresetsHorarios && (
-                          <Boton
-                            variante="secundario"
-                            tamano="sm"
-                            onClick={() =>
-                              setFiltros((f) => ({
-                                ...f,
-                                presets: (f.presets ?? []).filter(
-                                  (p) => p !== "viernesLibre" && p !== "sinBloqueA" && p !== "soloManana",
-                                ),
-                              }))
-                            }
-                          >
-                            Quitar presets horarios
-                          </Boton>
-                        )}
-                        {filtros.bloquesBloqueados.length > 0 && (
-                          <Boton
-                            variante="secundario"
-                            tamano="sm"
-                            onClick={() =>
-                              setFiltros((f) => ({ ...f, bloquesBloqueados: [] }))
-                            }
-                          >
-                            Limpiar bloqueos ({filtros.bloquesBloqueados.length})
-                          </Boton>
-                        )}
-                        {filtros.soloConVacantes && (
-                          <Boton
-                            variante="secundario"
-                            tamano="sm"
-                            onClick={() =>
-                              setFiltros((f) => ({ ...f, soloConVacantes: false }))
-                            }
-                          >
-                            Incluir sin vacantes
-                          </Boton>
-                        )}
-                        {!filtros.ignorarAyudantiaOpcional && (
-                          <Boton
-                            variante="secundario"
-                            tamano="sm"
-                            onClick={() =>
-                              setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: true }))
-                            }
-                          >
-                            Ignorar ayudantías opcionales
-                          </Boton>
-                        )}
-                        {Object.keys(filtros.seccionesFijas).length > 0 && (
-                          <Boton
-                            variante="secundario"
-                            tamano="sm"
-                            onClick={() =>
-                              setFiltros((f) => ({ ...f, seccionesFijas: {} }))
-                            }
-                          >
-                            Soltar secciones fijadas
-                          </Boton>
-                        )}
+                  <div role="status" aria-live="polite">
+                    <Aviso tono="warn" icono={<Filter className="size-4" />}>
+                      <div className="space-y-2">
+                        <p className="font-bold">
+                          {resultadoAuto.ramoSinOpciones
+                            ? `El ramo ${resultadoAuto.ramoSinOpciones} no tiene secciones disponibles con los filtros actuales.`
+                            : "No existe ninguna combinación sin topes para estos ramos con los filtros actuales."}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {tienePresetsHorarios && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({
+                                  ...f,
+                                  presets: (f.presets ?? []).filter(
+                                    (p) => p !== "viernesLibre" && p !== "sinBloqueA" && p !== "soloManana",
+                                  ),
+                                }))
+                              }
+                            >
+                              Quitar presets horarios
+                            </Boton>
+                          )}
+                          {filtros.bloquesBloqueados.length > 0 && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({ ...f, bloquesBloqueados: [] }))
+                              }
+                            >
+                              Limpiar bloqueos ({filtros.bloquesBloqueados.length})
+                            </Boton>
+                          )}
+                          {filtros.soloConVacantes && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({ ...f, soloConVacantes: false }))
+                              }
+                            >
+                              Incluir sin vacantes
+                            </Boton>
+                          )}
+                          {!filtros.ignorarAyudantiaOpcional && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: true }))
+                              }
+                            >
+                              Ignorar ayudantías opcionales
+                            </Boton>
+                          )}
+                          {Object.keys(filtros.seccionesFijas).length > 0 && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({ ...f, seccionesFijas: {} }))
+                              }
+                            >
+                              Soltar secciones fijadas
+                            </Boton>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </Aviso>
+                    </Aviso>
+                  </div>
                 ) : null}
 
                 {/* Grilla semanal (PC) / por día (móvil) */}

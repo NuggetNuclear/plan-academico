@@ -31,9 +31,9 @@
   --danger-soft: rgb(204 52 52 / 0.09);
 
   /* Relaciones al explorar la malla */
-  --rel-prereq: #c27803;
-  --rel-unlock: #0e8fa8;
-  --rel-partial: #7c5cd6;
+  --rel-prereq: #965a00;
+  --rel-unlock: #096f85;
+  --rel-partial: #6645c4;
 
   /* Paleta categórica para los tipos de ramo (validada para daltonismo) */
   --s1: #2a78d6;
@@ -52,6 +52,11 @@
   /* Degradado de marca: tarjeta destacada, logo y acentos grandes */
   --hero: linear-gradient(140deg, #4f3be6 0%, #6a4cf2 55%, #7c56f0 100%);
   --hero-fg: #ffffff;
+
+  /* Radios configurables */
+  --radius-card: 1.4rem;
+  --radius-input: 0.8rem;
+  --radius-btn: 0.75rem;
 }
 
 .dark {
@@ -171,7 +176,7 @@
   .card {
     background: var(--surface);
     border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-    border-radius: 1.4rem;
+    border-radius: var(--radius-card, 1.4rem);
     box-shadow: var(--shadow-sm);
   }
   .hero {
@@ -188,7 +193,7 @@
   }
   .input {
     width: 100%;
-    border-radius: 0.8rem;
+    border-radius: var(--radius-input, 0.8rem);
     border: 1px solid var(--line-strong);
     background: var(--surface);
     padding: 0.5rem 0.75rem;

@@ -170,10 +170,10 @@ function TarjetaRamo({
     bloqueado: "bg-surface-2/70 border-line text-fg-2",
   };
   const iconoEstado = {
-    aprobado: <Check className="size-3.5 text-ok" />,
-    cursando: <Loader className="size-3.5 text-info" />,
-    disponible: <span className="size-2 rounded-full bg-accent" />,
-    bloqueado: <Lock className="size-3 text-fg-3" />,
+    aprobado: <Check aria-hidden="true" className="size-3.5 text-ok" />,
+    cursando: <Loader aria-hidden="true" className="size-3.5 text-info" />,
+    disponible: <span aria-hidden="true" className="size-2 rounded-full bg-accent" />,
+    bloqueado: <Lock aria-hidden="true" className="size-3 text-fg-3" />,
   }[estado];
 
   const titulo = pendientes.length
@@ -429,7 +429,7 @@ export function Malla() {
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-3" />
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-3" />
               <input className="input !pl-9" type="search" placeholder="Buscar por nombre o sigla" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} aria-label="Buscar ramo" />
               {busqueda && (
                 <BotonIcono tamano="sm" etiqueta="Limpiar búsqueda" className="absolute top-1/2 right-1 -translate-y-1/2" onClick={() => setBusqueda("")}>
@@ -451,16 +451,16 @@ export function Malla() {
                 ]}
               />
             </div>
-            <span className="text-[12.5px] text-fg-3" aria-live="polite">
+            <span className="text-[12.5px] text-fg-3" role="status" aria-live="polite">
               {plural(visibles.length, "ramo")}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] font-semibold text-fg-2" aria-label="Qué significa cada color">
-            <span className="flex items-center gap-1.5"><span className="size-3 rounded border border-ok/40 bg-ok-soft" />Aprobado</span>
-            <span className="flex items-center gap-1.5"><span className="size-3 rounded border border-info/40 bg-info-soft" />Cursando</span>
-            <span className="flex items-center gap-1.5"><span className="size-3 rounded border border-accent bg-surface" />Puedes tomarlo</span>
-            <span className="flex items-center gap-1.5"><span className="size-3 rounded border border-line bg-surface-2" />Aún bloqueado</span>
+          <div role="group" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] font-semibold text-fg-2" aria-label="Qué significa cada color">
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded border border-ok/40 bg-ok-soft" />Aprobado</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded border border-info/40 bg-info-soft" />Cursando</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded border border-accent bg-surface" />Puedes tomarlo</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded border border-line bg-surface-2" />Aún bloqueado</span>
           </div>
 
           <details className="group rounded-2xl bg-surface-2">
@@ -490,16 +490,16 @@ export function Malla() {
                 />
                 <Interruptor checked={st.prefs.mostrarNotas} onChange={(v) => mutar(null, ({ st }) => (st.prefs.mostrarNotas = v))} etiqueta="Mostrar notas en la malla" />
               </div>
-              <div className="hidden flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] font-semibold text-fg-2 md:flex" aria-label="Colores al pasar el mouse">
-                <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm ring-2 ring-[var(--rel-prereq)]" />Lo necesita antes</span>
-                <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm ring-2 ring-[var(--rel-unlock)]" />Lo desbloquea</span>
-                <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm ring-2 ring-[var(--rel-partial)]" />Lo desbloquea junto con otros</span>
+              <div role="group" className="hidden flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] font-semibold text-fg-2 md:flex" aria-label="Colores al pasar el mouse">
+                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-sm ring-2 ring-[var(--rel-prereq)]" />Lo necesita antes</span>
+                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-sm ring-2 ring-[var(--rel-unlock)]" />Lo desbloquea</span>
+                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-sm ring-2 ring-[var(--rel-partial)]" />Lo desbloquea junto con otros</span>
               </div>
               {Object.keys(cur.tipos).length > 0 && (
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-fg-3" aria-label="Tipos de ramo">
+                <div role="group" className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-fg-3" aria-label="Tipos de ramo">
                   {Object.keys(cur.tipos).map((t) => (
                     <span key={t} className="flex items-center gap-1.5">
-                      <span className="h-3 w-1 rounded-full" style={{ background: colorTipo(cur, t) }} />
+                      <span aria-hidden="true" className="h-3 w-1 rounded-full" style={{ background: colorTipo(cur, t) }} />
                       {etiquetaTipo(cur, t)}
                     </span>
                   ))}

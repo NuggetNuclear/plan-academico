@@ -9,6 +9,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CircleHelp,
+  Contrast,
   FlaskConical,
   Grid3x3,
   GraduationCap,
@@ -17,14 +18,17 @@ import {
   Menu,
   Moon,
   NotebookPen,
+  Palette,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Undo2,
   UserRound,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
+import { PRESETS_ACENTO, textoSobreFondo } from "../core/tema";
 import { MALLAS_DISPONIBLES, opcionMalla, useApp } from "../store/app";
 import { useUI, toast, type Tema, type Vista } from "../store/ui";
 import { Inicio } from "../views/Inicio";
@@ -239,33 +243,139 @@ function Cajon({ abierto, onCerrar }: { abierto: boolean; onCerrar: () => void }
 function SelectorTema() {
   const tema = useUI((s) => s.tema);
   const setTema = useUI((s) => s.setTema);
+  const apariencia = useUI((s) => s.apariencia);
+  const setApariencia = useUI((s) => s.setApariencia);
+  const irA = useUI((s) => s.irA);
   const [abierto, setAbierto] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
-  const oscuro = tema === "oscuro" || (tema === "sistema" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const prefiereOscuro = typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches;
+  const oscuro = tema === "oscuro" || (tema === "sistema" && prefiereOscuro);
   const opciones: { valor: Tema; texto: string; icono: React.ReactNode }[] = [
-    { valor: "claro", texto: "Claro", icono: <Sun /> },
-    { valor: "oscuro", texto: "Oscuro", icono: <Moon /> },
-    { valor: "sistema", texto: "Según el sistema", icono: <Laptop /> },
+    { valor: "claro", texto: "Claro", icono: <Sun className="size-4" aria-hidden="true" /> },
+    { valor: "oscuro", texto: "Oscuro", icono: <Moon className="size-4" aria-hidden="true" /> },
+    { valor: "sistema", texto: "Sistema", icono: <Laptop className="size-4" aria-hidden="true" /> },
   ];
+  const esAmoled = apariencia.superficie === "amoled";
+  const esAltoContraste = apariencia.superficie === "alto-contraste";
+
   return (
     <>
-      <BotonIcono ref={ref} etiqueta="Cambiar tema" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
+      <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
         {oscuro ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
       </BotonIcono>
-      <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={200}>
-        {opciones.map((o) => (
-          <OpcionMenu
-            key={o.valor}
-            icono={o.icono}
-            activo={tema === o.valor}
-            onClick={() => {
-              setTema(o.valor);
-              setAbierto(false);
-            }}
-          >
-            {o.texto}
-          </OpcionMenu>
-        ))}
+      <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={284} className="p-3">
+        <div className="space-y-3">
+          <div>
+            <p className="mb-1.5 text-[11px] font-bold tracking-wide text-fg-3 uppercase">Modo</p>
+            <div role="group" aria-label="Modo de color" className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
+              {opciones.map((o) => {
+                const activo = tema === o.valor;
+                return (
+                  <button
+                    key={o.valor}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => setTema(o.valor)}
+                    className={cx(
+                      "flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-semibold transition-colors",
+                      activo ? "bg-surface text-fg shadow-soft" : "text-fg-2 hover:text-fg",
+                    )}
+                  >
+                    {o.icono}
+                    <span>{o.texto}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <p className="text-[11px] font-bold tracking-wide text-fg-3 uppercase">Color de acento</p>
+              {apariencia.acento === "personalizado" && (
+                <span className="text-[11px] font-semibold text-accent">Personalizado</span>
+              )}
+            </div>
+            <div role="group" aria-label="Color de acento rápido" className="grid grid-cols-8 gap-1.5">
+              {PRESETS_ACENTO.map((preset) => {
+                const color = oscuro ? preset.oscuro : preset.claro;
+                const activo = apariencia.acento === preset.id;
+                const fgCheck = textoSobreFondo(color);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-label={`Acento ${preset.nombre}`}
+                    aria-pressed={activo}
+                    title={preset.nombre}
+                    onClick={() => setApariencia({ acento: preset.id })}
+                    style={{ backgroundColor: color, color: fgCheck }}
+                    className={cx(
+                      "grid size-7 place-items-center rounded-full transition-transform hover:scale-110",
+                      activo && "ring-2 ring-fg ring-offset-2 ring-offset-surface",
+                    )}
+                  >
+                    {activo && <Check aria-hidden="true" className="size-3.5 stroke-[3]" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 border-t border-line pt-2.5">
+            <button
+              type="button"
+              aria-pressed={esAmoled}
+              onClick={() => {
+                if (esAmoled) {
+                  setApariencia({ superficie: "estandar" });
+                } else {
+                  setApariencia({ superficie: "amoled" });
+                  if (!oscuro) setTema("oscuro");
+                }
+              }}
+              className={cx(
+                "flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
+                esAmoled
+                  ? "border-accent-line bg-accent-soft text-accent"
+                  : "border-line bg-surface-2 text-fg-2 hover:bg-surface-3 hover:text-fg",
+              )}
+            >
+              <Sparkles aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>AMOLED</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={esAltoContraste}
+              onClick={() =>
+                setApariencia({ superficie: esAltoContraste ? "estandar" : "alto-contraste" })
+              }
+              className={cx(
+                "flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
+                esAltoContraste
+                  ? "border-accent-line bg-accent-soft text-accent"
+                  : "border-line bg-surface-2 text-fg-2 hover:bg-surface-3 hover:text-fg",
+              )}
+            >
+              <Contrast aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>Alto contraste</span>
+            </button>
+          </div>
+
+          <div className="border-t border-line pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAbierto(false);
+                irA("configuracion", "apariencia");
+              }}
+              className="flex min-h-9 w-full items-center justify-center gap-2 rounded-xl bg-surface-2 px-3 py-1.5 text-[12.5px] font-semibold text-fg transition-colors hover:bg-surface-3"
+            >
+              <Palette aria-hidden="true" className="size-4 text-accent" />
+              <span>Personalizar colores…</span>
+            </button>
+          </div>
+        </div>
       </Popover>
     </>
   );

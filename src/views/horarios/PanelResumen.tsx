@@ -109,6 +109,7 @@ export function PanelResumen({
               <Boton
                 variante={esFavoritoActual ? "suave" : "secundario"}
                 tamano="sm"
+                aria-pressed={esFavoritoActual}
                 icono={<Star className={cx("size-4", esFavoritoActual && "fill-current")} />}
                 onClick={onToggleFavorito}
               >
@@ -117,6 +118,7 @@ export function PanelResumen({
               <Boton
                 variante="fantasma"
                 tamano="sm"
+                aria-label="Exportar horario a PDF"
                 icono={<Printer className="size-4" />}
                 onClick={() => imprimirHorario(secciones, periodo, carrera)}
               >
@@ -125,6 +127,7 @@ export function PanelResumen({
               <Boton
                 variante="fantasma"
                 tamano="sm"
+                aria-label="Descargar horario en formato calendario .ics"
                 icono={<CalendarPlus className="size-4" />}
                 onClick={() => {
                   descargarHorarioICS(secciones, periodo);
@@ -210,10 +213,10 @@ export function PanelResumen({
       {/* ── Favoritos guardados ── */}
       {favoritos.length > 0 && (
         <section className="card p-4 sm:p-5">
-          <h3 className="flex items-center gap-2 text-[14px] font-bold text-fg">
-            <Star className="size-4 text-accent" />
+          <h2 className="flex items-center gap-2 text-[14px] font-bold text-fg">
+            <Star aria-hidden="true" className="size-4 text-accent" />
             Horarios favoritos ({favoritos.length})
-          </h3>
+          </h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {favoritos.map((fav) => (
               <div
@@ -236,9 +239,9 @@ export function PanelResumen({
                   type="button"
                   onClick={() => onEliminarFavorito(fav.id)}
                   aria-label={`Eliminar favorito ${fav.nombre}`}
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
+                  className="grid size-9 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
                 >
-                  <Trash2 className="size-4" />
+                  <Trash2 aria-hidden="true" className="size-4" />
                 </button>
               </div>
             ))}
