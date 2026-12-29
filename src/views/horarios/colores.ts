@@ -33,3 +33,12 @@ export function resumenBloques(bloques: { dia: string; bloque: string }[]): stri
   }
   return [...porBloque.entries()].map(([bl, dias]) => `${dias.join("/")} ${bl}`).join(" · ");
 }
+
+/** Devuelve el(los) profesor(es) de laboratorio de una sección, si figuran en sus bloques. */
+export function profesorLabDeSeccion(bloques: { tipo: string; profesor?: string }[]): string {
+  const profs = new Set<string>();
+  for (const b of bloques) {
+    if (b.tipo === "laboratorio" && b.profesor?.trim()) profs.add(b.profesor.trim());
+  }
+  return [...profs].join(" / ");
+}

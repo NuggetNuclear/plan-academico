@@ -295,7 +295,11 @@ export function GrillaHorario({
                               {sec.nombre}
                             </p>
                             {(ev.profesor || sec.profesor) && (
-                              <p className="mt-0.5 truncate text-[11.5px] text-fg-3">{ev.profesor || sec.profesor}</p>
+                              <p className="mt-0.5 truncate text-[11.5px] text-fg-3">
+                                {ev.tipo === "laboratorio" && ev.profesor
+                                  ? `Prof. lab: ${ev.profesor}`
+                                  : ev.profesor || sec.profesor}
+                              </p>
                             )}
                           </button>
                         );
@@ -445,17 +449,20 @@ export function GrillaHorario({
                                   {sec.nombre}
                                 </p>
                                 <div className="mt-1 flex items-center justify-between gap-1">
-                                  {tag ? (
-                                    <span className={cx("rounded px-1 py-px text-[9.5px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
-                                      {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
-                                    </span>
-                                  ) : (
-                                    <span className="truncate text-[9.5px] text-fg-3">
-                                      {(ev.profesor || sec.profesor).split(" ").slice(0, 2).join(" ")}
-                                    </span>
-                                  )}
+                                  <div className="flex min-w-0 items-center gap-1">
+                                    {tag && (
+                                      <span className={cx("shrink-0 rounded px-1 py-px text-[9.5px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
+                                        {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
+                                      </span>
+                                    )}
+                                    {(!tag || ev.tipo === "laboratorio") && (ev.profesor || sec.profesor) && (
+                                      <span className="min-w-0 truncate text-[9.5px] text-fg-3">
+                                        {(ev.profesor || sec.profesor).split(" ").slice(0, 2).join(" ")}
+                                      </span>
+                                    )}
+                                  </div>
                                   {sec.bLearning && (
-                                    <span className="rounded bg-info-soft px-1 text-[9px] font-bold text-info">BL</span>
+                                    <span className="shrink-0 rounded bg-info-soft px-1 text-[9px] font-bold text-info">BL</span>
                                   )}
                                 </div>
                               </button>

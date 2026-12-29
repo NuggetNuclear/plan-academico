@@ -28,7 +28,7 @@ import type {
   SeccionOferta,
 } from "../../core/horarios/types";
 import { Boton, Insignia, Interruptor, cx } from "../../ui/primitives";
-import { colorDeRamo, resumenBloques } from "./colores";
+import { colorDeRamo, profesorLabDeSeccion, resumenBloques } from "./colores";
 
 type FiltroCatalogo = "todos" | "disponibles" | "electivos" | "ayudante";
 
@@ -209,7 +209,9 @@ export function SelectorRamos({
           if (!info?.esElectivo && !info?.esTitulacion) return false;
         }
         if (!q) return true;
-        const textoProfs = r.secciones.map((s) => s.profesor).join(" ");
+        const textoProfs = r.secciones
+          .flatMap((s) => [s.profesor, ...s.bloques.map((b) => b.profesor ?? "")])
+          .join(" ");
         return normalizarTexto(`${r.codigo} ${r.nombre} ${textoProfs}`).includes(q);
       })
       .map((r) => (filtroActivo === "ayudante" ? ramoModoAyudante(r, incluirLabAyudante) : r));
@@ -488,6 +490,7 @@ export function SelectorRamos({
                             const esFija = fija === sec.paquete;
                             const excluida = excluidosSet.has(sec.paquete);
                             const esManualActiva = elegidaManual === sec.paquete;
+                            const profLab = profesorLabDeSeccion(sec.bloques);
                             const topeManual =
                               modo === "manual"
                                 ? verificarTopeSeccion(
@@ -546,6 +549,7 @@ export function SelectorRamos({
                                   </div>
                                   <p className="truncate text-[11px] text-fg-2">
                                     {sec.profesor || "Docente por definir"}
+                                    {profLab ? ` · Lab: ${profLab}` : ""}
                                   </p>
                                   <p className="truncate font-mono text-[10px] text-fg-3">
                                     {resumenBloques(sec.bloques)}

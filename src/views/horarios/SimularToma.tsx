@@ -28,7 +28,7 @@ import {
 import { toast } from "../../store/ui";
 import { Aviso, Boton, Insignia, cx } from "../../ui/primitives";
 import { TutorialGuia, type PasoTutorial } from "../../ui/TutorialGuia";
-import { colorDeRamo, resumenBloques } from "./colores";
+import { colorDeRamo, profesorLabDeSeccion, resumenBloques } from "./colores";
 
 const PASOS_SIMULAR_TOMA: PasoTutorial[] = [
   {
@@ -667,6 +667,9 @@ export function SimularToma({
                       </div>
                       <p className="mt-0.5 truncate text-[12px] font-medium text-fg-2">
                         {op.sec.profesor || "Docente por definir"}
+                        {profesorLabDeSeccion(op.sec.bloques)
+                          ? ` · Lab: ${profesorLabDeSeccion(op.sec.bloques)}`
+                          : ""}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-[10.5px] text-fg-3">
                         {resumenBloques(op.sec.bloques)}

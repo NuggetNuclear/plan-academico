@@ -22,7 +22,7 @@ import type {
 } from "../../core/horarios/types";
 import { toast } from "../../store/ui";
 import { Boton, Insignia, cx } from "../../ui/primitives";
-import { colorDeRamo, resumenBloques } from "./colores";
+import { colorDeRamo, profesorLabDeSeccion, resumenBloques } from "./colores";
 
 interface Props {
   secciones: SeccionOferta[];
@@ -180,7 +180,11 @@ export function PanelResumen({
                         )}
                       </div>
                       <p className="mt-0.5 text-[12px] text-fg-2">
-                        {sec.profesor || "Docente por definir"} ·{" "}
+                        {sec.profesor || "Docente por definir"}
+                        {profesorLabDeSeccion(sec.bloques) && (
+                          <span> · Lab: {profesorLabDeSeccion(sec.bloques)}</span>
+                        )}{" "}
+                        ·{" "}
                         <span className="font-mono text-[11px] text-fg-3">
                           {resumenBloques(sec.bloques)}
                         </span>

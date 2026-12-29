@@ -27,7 +27,7 @@ import { obtenerPeriodo } from "../../store/mutaciones";
 import { toast } from "../../store/ui";
 import { Boton, Insignia, Vacio } from "../../ui/primitives";
 import { GrillaHorario } from "./GrillaHorario";
-import { colorDeRamo, resumenBloques } from "./colores";
+import { colorDeRamo, profesorLabDeSeccion, resumenBloques } from "./colores";
 
 interface Props {
   ctx: Ctx;
@@ -316,7 +316,11 @@ export function HorarioActual({
                     </div>
                     {item.seccion ? (
                       <p className="mt-0.5 text-[12px] text-fg-2">
-                        {item.seccion.profesor || "Docente por definir"} ·{" "}
+                        {item.seccion.profesor || "Docente por definir"}
+                        {profesorLabDeSeccion(item.seccion.bloques) && (
+                          <span> · Lab: {profesorLabDeSeccion(item.seccion.bloques)}</span>
+                        )}{" "}
+                        ·{" "}
                         <span className="font-mono text-[11px] text-fg-3">
                           {resumenBloques(item.seccion.bloques)}
                         </span>
