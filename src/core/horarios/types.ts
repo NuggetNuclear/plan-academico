@@ -72,6 +72,21 @@ export interface OfertaAcademica {
 
 export type CriterioOrden = "god" | "ventanas" | "dias" | "temprano" | "tarde";
 
+export type NivelPrioridad = "bajo" | "normal" | "alto";
+
+export interface PreferenciasPuntaje {
+  /** Qué tanto penaliza las ventanas entre clases. */
+  evitarVentanas: NivelPrioridad;
+  /** Qué tanto prioriza concentrar clases en menos días. */
+  menosDias: NivelPrioridad;
+  /** Qué tanto penaliza entrar al bloque A (08:30). */
+  evitarMadrugar: NivelPrioridad;
+  /** Qué tanto penaliza salir tarde (bloques G–I). */
+  evitarTarde: NivelPrioridad;
+  /** Día que el usuario prefiere dejar libre. */
+  diaLibrePreferido: "VI" | "LU" | "ninguno";
+}
+
 export type PresetGod =
   | "optimoGod"
   | "menosDias"
@@ -88,14 +103,28 @@ export interface FiltrosGenerador {
   soloConVacantes: boolean;
   /** Ignora topes causados exclusivamente por ayudantías opcionales. */
   ignorarAyudantiaOpcional: boolean;
+  /** Ignora topes y ventanas de todas las ayudantías (obligatorias y opcionales). */
+  ignorarAyudantias?: boolean;
+  /** Códigos de ramos cuyas ayudantías se ignoran (se muestran en gris en la grilla). */
+  ignorarAyudantiasRamos?: string[];
   /** Claves "DIA-BLOQUE" (ej. "VI-A") bloqueadas manualmente por el usuario. */
   bloquesBloqueados: string[];
+  /** Días completos bloqueados (ej. ["VI", "SA"]). */
+  diasBloqueados?: DiaSemana[];
+  /** Bloque mínimo permitido (ej. "B" bloquea bloque A en todos los días). */
+  desdeBloque?: BloqueId | null;
+  /** Bloque máximo permitido (ej. "G" bloquea H e I en todos los días). */
+  hastaBloque?: BloqueId | null;
+  /** Máximo de ventanas permitidas en el horario (null/undefined = sin límite). */
+  maxVentanas?: number | null;
   /** Sección fijada (paquete) por código de ramo. */
   seccionesFijas: Record<string, string>;
   /** Paquetes excluidos manualmente por el usuario. */
   paquetesExcluidos: string[];
   /** Criterio principal de ordenamiento. */
   orden: CriterioOrden;
+  /** Preferencias personales que ajustan los pesos del puntuador óptimo. */
+  preferenciasPuntaje?: PreferenciasPuntaje;
   /** Presets rápidos GOD activos (componibles con bloquesBloqueados manuales). */
   presets?: PresetGod[];
 }
@@ -106,8 +135,10 @@ export interface MetricasHorario {
   primerBloque: number; // 0..8 (A..I), 9 si sin bloques
   ultimoBloque: number; // 0..8 (A..I), -1 si sin bloques
   tieneSabado: boolean;
-  /** Puntaje compuesto 0..100 (mayor = mejor horario GOD). */
+  /** Puntaje compuesto 0..100 (mayor = mejor horario). */
   puntajeGod: number;
+  /** Penalización cruda (menor = mejor; evita empate por clamp en semestres pesados). */
+  penalizacion: number;
   /** true si el viernes queda completamente libre. */
   viernesLibre: boolean;
   /** true si el lunes queda completamente libre. */

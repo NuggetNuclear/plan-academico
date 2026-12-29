@@ -25,6 +25,8 @@ interface Props {
   /** Sección en hover (modo manual o selector) para previsualización fantasma. */
   previewSeccion?: SeccionOferta | null;
   ignorarAyudantiaOpcional: boolean;
+  ignorarAyudantias?: boolean;
+  ignorarAyudantiasRamos?: string[];
   onClickRamo?: (codigo: string) => void;
 }
 
@@ -35,6 +37,8 @@ export function GrillaHorario({
   onToggleBloqueo,
   previewSeccion,
   ignorarAyudantiaOpcional,
+  ignorarAyudantias = false,
+  ignorarAyudantiasRamos,
   onClickRamo,
 }: Props) {
   const [mostrarTarde, setMostrarTarde] = useState(false);
@@ -42,6 +46,11 @@ export function GrillaHorario({
   const [vistaMovil, setVistaMovil] = useState<"dia" | "semana">("dia");
 
   const bloqueadosSet = useMemo(() => new Set(bloquesBloqueados), [bloquesBloqueados]);
+  const ignRamosSet = useMemo(() => new Set(ignorarAyudantiasRamos ?? []), [ignorarAyudantiasRamos]);
+
+  const esEventoGris = (codigo: string, tipo: BloqueEvento["tipo"]) =>
+    ((ignorarAyudantias || ignRamosSet.has(codigo)) && (tipo === "ayudantia" || tipo === "ayudantia_opcional")) ||
+    (ignorarAyudantiaOpcional && tipo === "ayudantia_opcional");
 
   const { mapa, previewMap, usaSabado, usaTarde, sinHorario } = useMemo(() => {
     const m = new Map<string, CeldaItem[]>();
@@ -73,11 +82,11 @@ export function GrillaHorario({
         const k = claveBloque(ev.dia, ev.bloque);
         const existentes = m.get(k) ?? [];
         const hayTope =
-          !(ignorarAyudantiaOpcional && ev.tipo === "ayudantia_opcional") &&
+          !esEventoGris(previewSeccion.codigo, ev.tipo) &&
           existentes.some(
             (x) =>
               x.sec.codigo !== previewSeccion.codigo &&
-              !(ignorarAyudantiaOpcional && x.ev.tipo === "ayudantia_opcional"),
+              !esEventoGris(x.sec.codigo, x.ev.tipo),
           );
         pMap.set(k, { sec: previewSeccion, ev, tope: hayTope });
       }
@@ -89,7 +98,7 @@ export function GrillaHorario({
     }
 
     return { mapa: m, previewMap: pMap, usaSabado: sab, usaTarde: tarde, sinHorario: sinH };
-  }, [secciones, codigosOrden, previewSeccion, bloqueadosSet, ignorarAyudantiaOpcional]);
+  }, [secciones, codigosOrden, previewSeccion, bloqueadosSet, ignorarAyudantiaOpcional, ignorarAyudantias, ignRamosSet]);
 
   const diasVisibles = useMemo(
     () => DIAS_SEMANA.filter((d) => d.id !== "SA" || usaSabado),
@@ -220,22 +229,33 @@ export function GrillaHorario({
                     <div className="space-y-1.5">
                       {items.map(({ sec, ev, color }, idx) => {
                         const tag = etiquetaTipoEvento(ev.tipo);
+                        const gris = esEventoGris(sec.codigo, ev.tipo);
                         return (
                           <button
                             key={`${sec.paquete}-${idx}`}
                             type="button"
                             onClick={() => onClickRamo?.(sec.codigo)}
-                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
-                            style={{
-                              backgroundColor: `color-mix(in srgb, ${color} 13%, var(--surface))`,
-                              borderColor: `color-mix(in srgb, ${color} 34%, transparent)`,
-                              borderLeftColor: color,
-                            }}
-                            className="flex w-full flex-col rounded-xl border border-l-[3.5px] px-3 py-2 text-left transition-transform active:scale-[0.99]"
+                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris ? ", ayudantía ignorada" : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
+                            style={
+                              gris
+                                ? undefined
+                                : {
+                                    backgroundColor: `color-mix(in srgb, ${color} 13%, var(--surface))`,
+                                    borderColor: `color-mix(in srgb, ${color} 34%, transparent)`,
+                                    borderLeftColor: color,
+                                  }
+                            }
+                            className={cx(
+                              "flex w-full flex-col rounded-xl border border-l-[3.5px] px-3 py-2 text-left transition-transform active:scale-[0.99]",
+                              gris && "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75",
+                            )}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1">
                               <span className="flex items-center gap-1.5">
-                                <span className="font-mono text-[12px] font-extrabold" style={{ color }}>
+                                <span
+                                  className={cx("font-mono text-[12px] font-extrabold", gris && "text-fg-3")}
+                                  style={gris ? undefined : { color }}
+                                >
                                   {sec.codigo}
                                 </span>
                                 <span className="rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-bold text-fg-2">
@@ -243,15 +263,17 @@ export function GrillaHorario({
                                 </span>
                                 {tag && (
                                   <span className="rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold text-fg-2">
-                                    {tag}
+                                    {gris ? `${tag} (ign.)` : tag}
                                   </span>
                                 )}
                               </span>
                               <span className="font-mono text-[10.5px] text-fg-3">{sec.paquete}</span>
                             </div>
-                            <p className="mt-0.5 text-[13px] leading-snug font-bold text-fg">{sec.nombre}</p>
+                            <p className={cx("mt-0.5 text-[13px] leading-snug font-bold", gris ? "text-fg-2" : "text-fg")}>
+                              {sec.nombre}
+                            </p>
                             {(ev.profesor || sec.profesor) && (
-                              <p className="mt-0.5 truncate text-[11.5px] text-fg-2">{ev.profesor || sec.profesor}</p>
+                              <p className="mt-0.5 truncate text-[11.5px] text-fg-3">{ev.profesor || sec.profesor}</p>
                             )}
                           </button>
                         );
@@ -347,28 +369,38 @@ export function GrillaHorario({
                         <div className="flex h-full flex-col gap-1">
                           {items.map(({ sec, ev, color }, idx) => {
                             const tag = etiquetaTipoEvento(ev.tipo);
+                            const gris = esEventoGris(sec.codigo, ev.tipo);
                             const opcional = ev.tipo === "ayudantia_opcional";
                             return (
                               <button
                                 key={`${sec.paquete}-${idx}`}
                                 type="button"
                                 onClick={() => onClickRamo?.(sec.codigo)}
-                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
-                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
-                                style={{
-                                  backgroundColor: `color-mix(in srgb, ${color} ${opcional ? "8%" : "13%"}, var(--surface))`,
-                                  borderColor: `color-mix(in srgb, ${color} 36%, transparent)`,
-                                  borderLeftColor: color,
-                                }}
+                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris ? ", ayudantía ignorada" : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
+                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${gris ? " · Ignorada" : ""}${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
+                                style={
+                                  gris
+                                    ? undefined
+                                    : {
+                                        backgroundColor: `color-mix(in srgb, ${color} ${opcional ? "8%" : "13%"}, var(--surface))`,
+                                        borderColor: `color-mix(in srgb, ${color} 36%, transparent)`,
+                                        borderLeftColor: color,
+                                      }
+                                }
                                 className={cx(
                                   "group flex flex-1 flex-col justify-between rounded-xl border border-l-[3.5px] px-2 py-1.5 text-left transition-all hover:brightness-[0.98] dark:hover:brightness-110",
-                                  opcional && "border-dashed",
+                                  gris
+                                    ? "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75"
+                                    : opcional && "border-dashed",
                                 )}
                               >
                                 <div className="flex items-center justify-between gap-1">
                                   <span
-                                    className="truncate font-mono text-[11px] font-extrabold tracking-tight"
-                                    style={{ color }}
+                                    className={cx(
+                                      "truncate font-mono text-[11px] font-extrabold tracking-tight",
+                                      gris && "text-fg-3",
+                                    )}
+                                    style={gris ? undefined : { color }}
                                   >
                                     {sec.codigo}
                                   </span>
@@ -376,13 +408,13 @@ export function GrillaHorario({
                                     {sec.seccion.replace(/Sección\s*/i, "S")}
                                   </span>
                                 </div>
-                                <p className="mt-0.5 line-clamp-2 text-[11px] leading-tight font-semibold text-fg">
+                                <p className={cx("mt-0.5 line-clamp-2 text-[11px] leading-tight font-semibold", gris ? "text-fg-2" : "text-fg")}>
                                   {sec.nombre}
                                 </p>
                                 <div className="mt-1 flex items-center justify-between gap-1">
                                   {tag ? (
                                     <span className="rounded bg-surface/80 px-1 py-px text-[9.5px] font-semibold text-fg-2">
-                                      {tag}
+                                      {gris ? `${tag} (ign.)` : tag}
                                     </span>
                                   ) : (
                                     <span className="truncate text-[9.5px] text-fg-3">

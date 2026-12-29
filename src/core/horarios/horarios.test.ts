@@ -323,6 +323,80 @@ describe("motor de generación sin topes", () => {
     expect(conVentanaYExtremo.todasConVacantes).toBe(false);
     expect(conVentanaYExtremo.puntajeGod).toBeLessThan(ideal.puntajeGod - 40);
   });
+
+  it("set real de 6 ramos (CIT4000..CIT3100): diferencia puntajes sin colapsar a 0, soporta filtros avanzados y diagnostica conflictos", () => {
+    const ramos6 = buscar(["CIT4000", "CIT2013", "CIT2113", "CIT2111", "CIT3000", "CIT3100"]);
+    const estricto = generarHorarios(ramos6, filtrosPorDefecto(), 50);
+    expect(estricto.totalEncontrados).toBe(15);
+    expect(estricto.horarios[0].metricas.ventanas).toBe(6);
+    expect(estricto.horarios[0].metricas.puntajeGod).toBeGreaterThan(0);
+    expect(estricto.horarios[0].metricas.puntajeGod).toBeGreaterThan(
+      estricto.horarios[estricto.horarios.length - 1].metricas.puntajeGod,
+    );
+
+    // Ignorar ayudantía solo en CIT3100 desbloquea el choque MI-G con CIT4000 sin ignorar el resto
+    const solo3100 = generarHorarios(
+      ramos6,
+      { ...filtrosPorDefecto(), ignorarAyudantiasRamos: ["CIT3100"] },
+      50,
+    );
+    expect(solo3100.totalEncontrados).toBeGreaterThan(estricto.totalEncontrados);
+    expect(solo3100.horarios[0].metricas.ventanas).toBeLessThan(estricto.horarios[0].metricas.ventanas);
+
+    // Ignorar todas las ayudantías baja de 6 ventanas a 1 ventana y desbloquea muchas más combinaciones
+    const sinAyud = generarHorarios(ramos6, { ...filtrosPorDefecto(), ignorarAyudantias: true }, 50);
+    expect(sinAyud.totalEncontrados).toBeGreaterThan(50);
+    expect(sinAyud.horarios[0].metricas.ventanas).toBe(1);
+    expect(sinAyud.horarios[0].metricas.puntajeGod).toBeGreaterThan(estricto.horarios[0].metricas.puntajeGod);
+
+    // Filtro maxVentanas
+    const maxV = generarHorarios(ramos6, { ...filtrosPorDefecto(), maxVentanas: 6 }, 50);
+    expect(maxV.horarios.length).toBeGreaterThan(0);
+    expect(maxV.horarios.every((h) => h.metricas.ventanas <= 6)).toBe(true);
+
+    // Filtro diasBloqueados + desdeBloque / hastaBloque
+    const fRango = {
+      ...filtrosPorDefecto(),
+      diasBloqueados: ["VI" as const],
+      desdeBloque: "B" as const,
+      hastaBloque: "F" as const,
+    };
+    const bloq = bloquesEfectivosBloqueados(fRango);
+    expect(bloq).toContain("VI-C");
+    expect(bloq).toContain("LU-A");
+    expect(bloq).toContain("LU-G");
+    expect(bloq).not.toContain("LU-B");
+
+    // Diagnóstico de par en conflicto: si se excluye CIT3100_CA03, CIT3100 (MI-G) choca siempre con CIT4000 (MI-G)
+    const conflicto = generarHorarios(
+      buscar(["CIT4000", "CIT3100"]),
+      { ...filtrosPorDefecto(), paquetesExcluidos: ["CIT3100_CA03"] },
+      20,
+    );
+    expect(conflicto.horarios).toHaveLength(0);
+    expect(conflicto.parEnConflicto).toEqual(["CIT4000", "CIT3100"]);
+
+    // Preferencias de puntaje: priorizar evitar salir tarde favorece menos bloques G frente a minimizar ventanas
+    const evitarTarde = generarHorarios(
+      ramos6,
+      {
+        ...filtrosPorDefecto(),
+        ignorarAyudantiasRamos: ["CIT3100"],
+        preferenciasPuntaje: {
+          evitarVentanas: "bajo",
+          menosDias: "normal",
+          evitarMadrugar: "normal",
+          evitarTarde: "alto",
+          diaLibrePreferido: "ninguno",
+        },
+      },
+      20,
+    );
+    expect(evitarTarde.horarios.length).toBeGreaterThan(0);
+    expect(evitarTarde.horarios[0].metricas.penalizacion).toBeLessThanOrEqual(
+      evitarTarde.horarios[evitarTarde.horarios.length - 1].metricas.penalizacion,
+    );
+  });
 });
 
 describe("equivalencias malla antigua y reglamento de titulación EIT", () => {

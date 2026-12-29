@@ -3,12 +3,14 @@
 import {
   BLOQUES_UDP,
   DIAS_SEMANA,
+  type BloqueEvento,
   type BloqueId,
   type CriterioOrden,
   type DiaSemana,
   type FiltrosGenerador,
   type HorarioGenerado,
   type MetricasHorario,
+  type PreferenciasPuntaje,
   type PresetGod,
   type RamoOferta,
   type SeccionOferta,
@@ -23,7 +25,6 @@ const VENTANAS_LUT = new Uint8Array(512);
 const PRIMER_LUT = new Uint8Array(512);
 const ULTIMO_LUT = new Int8Array(512);
 const EXTREMOS_CNT_LUT = new Uint8Array(512);
-const EXTREMOS_PEN_LUT = new Uint8Array(512);
 const POPCOUNT_LUT = new Uint8Array(512);
 
 for (let m = 0; m < 512; m++) {
@@ -51,10 +52,56 @@ for (let m = 0; m < 512; m++) {
   const tieneH = (m & (1 << 7)) !== 0 ? 1 : 0; // H (18:50)
   const tieneI = (m & (1 << 8)) !== 0 ? 1 : 0; // I (20:15)
   EXTREMOS_CNT_LUT[m] = tieneA + tieneH + tieneI;
-  EXTREMOS_PEN_LUT[m] = tieneA * 3 + (tieneH + tieneI) * 4;
 }
 
-const PEN_DIAS = [0, 0, 0, 0, 5, 14, 24]; // 0..6 días con clases
+interface PesosPuntaje {
+  ventana: number;
+  penDias: readonly number[];
+  penA: number;
+  penG: number;
+  penHI: number;
+  penViernes: number;
+  penLunes: number;
+}
+
+export function preferenciasPuntajePorDefecto(): PreferenciasPuntaje {
+  return {
+    evitarVentanas: "normal",
+    menosDias: "normal",
+    evitarMadrugar: "normal",
+    evitarTarde: "normal",
+    diaLibrePreferido: "VI",
+  };
+}
+
+const PEN_DIAS_MAP = {
+  bajo: [0, 0, 0, 0, 2, 6, 12],
+  normal: [0, 0, 0, 0, 5, 14, 24],
+  alto: [0, 0, 0, 0, 10, 24, 38],
+} as const;
+
+function resolverPesos(pref?: PreferenciasPuntaje): PesosPuntaje {
+  const p = pref ?? preferenciasPuntajePorDefecto();
+  const ventana = p.evitarVentanas === "alto" ? 22 : p.evitarVentanas === "bajo" ? 5 : 12;
+  const penDias = PEN_DIAS_MAP[p.menosDias] ?? PEN_DIAS_MAP.normal;
+  const penA = p.evitarMadrugar === "alto" ? 10 : p.evitarMadrugar === "bajo" ? 1 : 3;
+  const penG = p.evitarTarde === "alto" ? 4 : 0;
+  const penHI = p.evitarTarde === "alto" ? 10 : p.evitarTarde === "bajo" ? 1 : 4;
+  const penViernes = p.diaLibrePreferido === "VI" ? 7 : p.diaLibrePreferido === "LU" ? 2 : 0;
+  const penLunes = p.diaLibrePreferido === "LU" ? 10 : p.diaLibrePreferido === "VI" ? 3 : 0;
+  return { ventana, penDias, penA, penG, penHI, penViernes, penLunes };
+}
+
+const PESOS_DEFAULT = resolverPesos();
+
+function penalizacionExtremosDia(m: number, w: PesosPuntaje): number {
+  let pen = 0;
+  if ((m & 1) !== 0) pen += w.penA;
+  if (w.penG > 0 && (m & (1 << 6)) !== 0) pen += w.penG;
+  if ((m & (1 << 7)) !== 0) pen += w.penHI;
+  if ((m & (1 << 8)) !== 0) pen += w.penHI;
+  return pen;
+}
 
 export function claveBloque(dia: DiaSemana, bloque: BloqueId): string {
   return `${dia}-${bloque}`;
@@ -73,10 +120,24 @@ export function mascaraBloquesBloqueados(claves: string[]): bigint {
   return mask;
 }
 
-export function mascaraDeSeccion(sec: SeccionOferta, ignorarAyudantiaOpcional: boolean): bigint {
+function esEventoIgnorado(
+  tipo: BloqueEvento["tipo"],
+  ignorarAyudantiaOpcional: boolean,
+  ignorarAyudantias = false,
+): boolean {
+  if (ignorarAyudantias && (tipo === "ayudantia" || tipo === "ayudantia_opcional")) return true;
+  if (ignorarAyudantiaOpcional && tipo === "ayudantia_opcional") return true;
+  return false;
+}
+
+export function mascaraDeSeccion(
+  sec: SeccionOferta,
+  ignorarAyudantiaOpcional: boolean,
+  ignorarAyudantias = false,
+): bigint {
   let mask = 0n;
   for (const ev of sec.bloques) {
-    if (ignorarAyudantiaOpcional && ev.tipo === "ayudantia_opcional") continue;
+    if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
     mask |= bitDeBloque(ev.dia, ev.bloque);
   }
   return mask;
@@ -86,11 +147,12 @@ export function mascaraDeSeccion(sec: SeccionOferta, ignorarAyudantiaOpcional: b
 function mascaraParDeSeccion(
   sec: SeccionOferta,
   ignorarAyudantiaOpcional: boolean,
+  ignorarAyudantias = false,
 ): { lo: number; hi: number; count: number } {
   let lo = 0;
   let hi = 0;
   for (const ev of sec.bloques) {
-    if (ignorarAyudantiaOpcional && ev.tipo === "ayudantia_opcional") continue;
+    if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
     const d = DIA_IDX[ev.dia];
     const b = BLOQUE_IDX[ev.bloque];
     if (d < 3) lo |= 1 << (d * 9 + b);
@@ -128,12 +190,36 @@ export function bloquesDePresets(presets?: PresetGod[]): string[] {
   return res;
 }
 
-/** Combina los bloques bloqueados manualmente por el usuario con los bloqueos de presets GOD activos. */
+/** Bloques restringidos por reglas (presets, días bloqueados y rango desde/hasta bloque). */
+export function bloquesDeReglas(filtros: FiltrosGenerador): string[] {
+  const res = new Set<string>(bloquesDePresets(filtros.presets));
+  if (filtros.diasBloqueados?.length) {
+    for (const d of filtros.diasBloqueados) {
+      if (!(d in DIA_IDX)) continue;
+      for (const b of BLOQUES_UDP) res.add(claveBloque(d, b.id));
+    }
+  }
+  if (filtros.desdeBloque && filtros.desdeBloque in BLOQUE_IDX) {
+    const minIdx = BLOQUE_IDX[filtros.desdeBloque];
+    for (const d of TODOS_DIAS) {
+      for (let i = 0; i < minIdx; i++) res.add(claveBloque(d, BLOQUES_UDP[i].id));
+    }
+  }
+  if (filtros.hastaBloque && filtros.hastaBloque in BLOQUE_IDX) {
+    const maxIdx = BLOQUE_IDX[filtros.hastaBloque];
+    for (const d of TODOS_DIAS) {
+      for (let i = maxIdx + 1; i < BLOQUES_UDP.length; i++) res.add(claveBloque(d, BLOQUES_UDP[i].id));
+    }
+  }
+  return [...res];
+}
+
+/** Combina los bloques bloqueados manualmente por el usuario con los bloqueos de presets y reglas de rango/días. */
 export function bloquesEfectivosBloqueados(filtros: FiltrosGenerador): string[] {
-  const dePresets = bloquesDePresets(filtros.presets);
-  if (!dePresets.length) return filtros.bloquesBloqueados;
-  if (!filtros.bloquesBloqueados.length) return dePresets;
-  return [...new Set([...filtros.bloquesBloqueados, ...dePresets])];
+  const deReglas = bloquesDeReglas(filtros);
+  if (!deReglas.length) return filtros.bloquesBloqueados;
+  if (!filtros.bloquesBloqueados.length) return deReglas;
+  return [...new Set([...filtros.bloquesBloqueados, ...deReglas])];
 }
 
 /**
@@ -164,12 +250,23 @@ export function filtrosPorDefecto(): FiltrosGenerador {
     soloVacantesCarrera: true,
     soloConVacantes: false,
     ignorarAyudantiaOpcional: false,
+    ignorarAyudantias: false,
+    ignorarAyudantiasRamos: [],
     bloquesBloqueados: [],
+    diasBloqueados: [],
+    desdeBloque: null,
+    hastaBloque: null,
+    maxVentanas: null,
     seccionesFijas: {},
     paquetesExcluidos: [],
     orden: "god",
+    preferenciasPuntaje: preferenciasPuntajePorDefecto(),
     presets: [],
   };
+}
+
+function ignoraAyudantiasDeRamo(filtros: FiltrosGenerador, codigo: string): boolean {
+  return Boolean(filtros.ignorarAyudantias) || Boolean(filtros.ignorarAyudantiasRamos?.includes(codigo));
 }
 
 /** Filtra las secciones elegibles de un ramo según sede, categoría, vacantes, bloqueos, presets y fijaciones. */
@@ -178,6 +275,7 @@ export function filtrarSeccionesRamo(ramo: RamoOferta, filtros: FiltrosGenerador
   const excluidos = new Set(filtros.paquetesExcluidos);
   const fija = filtros.seccionesFijas[ramo.codigo];
   const sedesSet = filtros.sedes.length ? new Set(filtros.sedes) : null;
+  const ignorarAyud = ignoraAyudantiasDeRamo(filtros, ramo.codigo);
 
   return ramo.secciones.filter((s) => {
     if (fija) return s.paquete === fija;
@@ -186,7 +284,7 @@ export function filtrarSeccionesRamo(ramo: RamoOferta, filtros: FiltrosGenerador
     if (filtros.soloVacantesCarrera && !/carrera/i.test(s.categoria)) return false;
     if (filtros.soloConVacantes && s.vacantes <= 0) return false;
     if (bloqueadosMask !== 0n) {
-      const m = mascaraDeSeccion(s, filtros.ignorarAyudantiaOpcional);
+      const m = mascaraDeSeccion(s, filtros.ignorarAyudantiaOpcional, ignorarAyud);
       if ((m & bloqueadosMask) !== 0n) return false;
     }
     return true;
@@ -194,7 +292,12 @@ export function filtrarSeccionesRamo(ramo: RamoOferta, filtros: FiltrosGenerador
 }
 
 /** Calcula todas las métricas (incluyendo puntajeGod 0–100) en O(1) desde las máscaras 27-bit. */
-function metricasDesdeMascaras(lo: number, hi: number, sinVacantesCount: number): MetricasHorario {
+function metricasDesdeMascaras(
+  lo: number,
+  hi: number,
+  sinVacantesCount: number,
+  w: PesosPuntaje = PESOS_DEFAULT,
+): MetricasHorario {
   const d0 = lo & 0x1ff;
   const d1 = (lo >>> 9) & 0x1ff;
   const d2 = (lo >>> 18) & 0x1ff;
@@ -258,23 +361,24 @@ function metricasDesdeMascaras(lo: number, hi: number, sinVacantesCount: number)
     EXTREMOS_CNT_LUT[d5];
 
   const penExtremos =
-    EXTREMOS_PEN_LUT[d0] +
-    EXTREMOS_PEN_LUT[d1] +
-    EXTREMOS_PEN_LUT[d2] +
-    EXTREMOS_PEN_LUT[d3] +
-    EXTREMOS_PEN_LUT[d4] +
-    EXTREMOS_PEN_LUT[d5];
+    penalizacionExtremosDia(d0, w) +
+    penalizacionExtremosDia(d1, w) +
+    penalizacionExtremosDia(d2, w) +
+    penalizacionExtremosDia(d3, w) +
+    penalizacionExtremosDia(d4, w) +
+    penalizacionExtremosDia(d5, w);
 
   const pen =
-    ventanas * 12 +
-    PEN_DIAS[diasConClases] +
-    (viernesLibre ? 0 : 7) +
-    (lunesLibre ? 0 : 3) +
+    ventanas * w.ventana +
+    w.penDias[diasConClases] +
+    (viernesLibre ? 0 : w.penViernes) +
+    (lunesLibre ? 0 : w.penLunes) +
     penExtremos +
     (tieneSabado ? 15 : 0) +
     sinVacantesCount * 2;
 
-  const puntajeGod = Math.max(0, Math.min(100, 100 - pen));
+  // Escala suave 0..100: 100 exacto en pen=0 y diferenciación real incluso en semestres pesados de 6+ ramos.
+  const puntajeGod = pen === 0 ? 100 : Math.max(1, Math.min(99, Math.round(100 * Math.exp(-pen / 80))));
 
   return {
     ventanas,
@@ -283,6 +387,7 @@ function metricasDesdeMascaras(lo: number, hi: number, sinVacantesCount: number)
     ultimoBloque,
     tieneSabado,
     puntajeGod,
+    penalizacion: pen,
     viernesLibre,
     lunesLibre,
     bloquesExtremos,
@@ -290,21 +395,29 @@ function metricasDesdeMascaras(lo: number, hi: number, sinVacantesCount: number)
   };
 }
 
-export function calcularMetricas(secciones: SeccionOferta[], ignorarAyudantiaOpcional = false): MetricasHorario {
+export function calcularMetricas(
+  secciones: SeccionOferta[],
+  ignorarAyudantiaOpcional = false,
+  ignorarAyudantias = false,
+  ignorarAyudantiasRamos?: string[],
+  preferenciasPuntaje?: PreferenciasPuntaje,
+): MetricasHorario {
   let lo = 0;
   let hi = 0;
   let sinVac = 0;
+  const ignSet = ignorarAyudantiasRamos?.length ? new Set(ignorarAyudantiasRamos) : null;
   for (const sec of secciones) {
     if (sec.vacantes <= 0) sinVac++;
+    const ignRamo = ignorarAyudantias || Boolean(ignSet?.has(sec.codigo));
     for (const ev of sec.bloques) {
-      if (ignorarAyudantiaOpcional && ev.tipo === "ayudantia_opcional") continue;
+      if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignRamo)) continue;
       const d = DIA_IDX[ev.dia];
       const b = BLOQUE_IDX[ev.bloque];
       if (d < 3) lo |= 1 << (d * 9 + b);
       else hi |= 1 << ((d - 3) * 9 + b);
     }
   }
-  return metricasDesdeMascaras(lo, hi, sinVac);
+  return metricasDesdeMascaras(lo, hi, sinVac, resolverPesos(preferenciasPuntaje));
 }
 
 /**
@@ -313,7 +426,7 @@ export function calcularMetricas(secciones: SeccionOferta[], ignorarAyudantiaOpc
 export function compararMetricas(a: MetricasHorario, b: MetricasHorario, criterio: CriterioOrden): number {
   if (criterio === "god") {
     return (
-      b.puntajeGod - a.puntajeGod ||
+      a.penalizacion - b.penalizacion ||
       a.ventanas - b.ventanas ||
       a.diasConClases - b.diasConClases ||
       (a.viernesLibre === b.viernesLibre ? 0 : a.viernesLibre ? -1 : 1) ||
@@ -324,7 +437,7 @@ export function compararMetricas(a: MetricasHorario, b: MetricasHorario, criteri
   if (criterio === "ventanas") {
     return (
       a.ventanas - b.ventanas ||
-      b.puntajeGod - a.puntajeGod ||
+      a.penalizacion - b.penalizacion ||
       a.diasConClases - b.diasConClases ||
       a.ultimoBloque - b.ultimoBloque
     );
@@ -333,7 +446,7 @@ export function compararMetricas(a: MetricasHorario, b: MetricasHorario, criteri
     return (
       a.diasConClases - b.diasConClases ||
       a.ventanas - b.ventanas ||
-      b.puntajeGod - a.puntajeGod ||
+      a.penalizacion - b.penalizacion ||
       a.ultimoBloque - b.ultimoBloque
     );
   }
@@ -341,7 +454,7 @@ export function compararMetricas(a: MetricasHorario, b: MetricasHorario, criteri
     return (
       a.ultimoBloque - b.ultimoBloque ||
       a.ventanas - b.ventanas ||
-      b.puntajeGod - a.puntajeGod ||
+      a.penalizacion - b.penalizacion ||
       a.diasConClases - b.diasConClases
     );
   }
@@ -349,17 +462,22 @@ export function compararMetricas(a: MetricasHorario, b: MetricasHorario, criteri
   return (
     b.primerBloque - a.primerBloque ||
     a.ventanas - b.ventanas ||
-    b.puntajeGod - a.puntajeGod ||
+    a.penalizacion - b.penalizacion ||
     a.diasConClases - b.diasConClases
   );
 }
 
 /**
- * Cota superior admisible (nunca subestima) del puntajeGod final a partir de un estado parcial.
- * Todos los términos salvo ventanas son estrictamente monótonos al agregar ramos;
- * para ventanas usamos la cota exacta `max(0, ventanasActuales - maxBloquesRestantes)`.
+ * Cota inferior admisible (nunca sobreestima) de la penalización final a partir de un estado parcial.
+ * Permite podar con precisión exacta incluso en semestres pesados donde el puntaje 0..100 es bajo.
  */
-function cotaSuperiorGod(lo: number, hi: number, sinVacantesCount: number, maxBloquesRestantes: number): number {
+function cotaInferiorPenalizacion(
+  lo: number,
+  hi: number,
+  sinVacantesCount: number,
+  maxBloquesRestantes: number,
+  w: PesosPuntaje,
+): number {
   const d0 = lo & 0x1ff;
   const d1 = (lo >>> 9) & 0x1ff;
   const d2 = (lo >>> 18) & 0x1ff;
@@ -385,23 +503,22 @@ function cotaSuperiorGod(lo: number, hi: number, sinVacantesCount: number, maxBl
   const ventMin = ventActual > maxBloquesRestantes ? ventActual - maxBloquesRestantes : 0;
 
   const penExtremos =
-    EXTREMOS_PEN_LUT[d0] +
-    EXTREMOS_PEN_LUT[d1] +
-    EXTREMOS_PEN_LUT[d2] +
-    EXTREMOS_PEN_LUT[d3] +
-    EXTREMOS_PEN_LUT[d4] +
-    EXTREMOS_PEN_LUT[d5];
+    penalizacionExtremosDia(d0, w) +
+    penalizacionExtremosDia(d1, w) +
+    penalizacionExtremosDia(d2, w) +
+    penalizacionExtremosDia(d3, w) +
+    penalizacionExtremosDia(d4, w) +
+    penalizacionExtremosDia(d5, w);
 
-  const penMin =
-    ventMin * 12 +
-    PEN_DIAS[dias] +
-    (d4 !== 0 ? 7 : 0) +
-    (d0 !== 0 ? 3 : 0) +
+  return (
+    ventMin * w.ventana +
+    w.penDias[dias] +
+    (d4 !== 0 ? w.penViernes : 0) +
+    (d0 !== 0 ? w.penLunes : 0) +
     penExtremos +
     (d5 !== 0 ? 15 : 0) +
-    sinVacantesCount * 2;
-
-  return penMin >= 100 ? 0 : 100 - penMin;
+    sinVacantesCount * 2
+  );
 }
 
 /**
@@ -413,8 +530,9 @@ function heuristicaSeccion(
   lo: number,
   hi: number,
   criterio: CriterioOrden,
+  w: PesosPuntaje,
 ): number {
-  const m = metricasDesdeMascaras(lo, hi, sec.vacantes <= 0 ? 1 : 0);
+  const m = metricasDesdeMascaras(lo, hi, sec.vacantes <= 0 ? 1 : 0, w);
   if (criterio === "god") {
     // Mayor = mejor
     return m.puntajeGod * 10 - m.diasConClases * 3 + (sec.vacantes > 0 ? 15 : 0);
@@ -438,6 +556,8 @@ export interface ResultadoGeneracion {
   truncado: boolean;
   /** Si algún ramo quedó sin secciones elegibles antes de buscar combinaciones. */
   ramoSinOpciones?: string;
+  /** Si no hay combinaciones válidas, primer par de ramos que chocan en todas sus secciones elegibles. */
+  parEnConflicto?: [string, string];
 }
 
 interface EntradaTopK {
@@ -463,17 +583,20 @@ export function generarHorarios(
   }
 
   const criterio = filtros.orden;
+  const pesos = resolverPesos(filtros.preferenciasPuntaje);
+  const maxVentanas = typeof filtros.maxVentanas === "number" ? filtros.maxVentanas : null;
   const opcionesPorRamo = ramosSeleccionados.map((ramo, ordenOriginal) => {
     const secs = filtrarSeccionesRamo(ramo, filtros);
+    const ignorarAyud = ignoraAyudantiasDeRamo(filtros, ramo.codigo);
     const opciones = secs.map((sec) => {
-      const { lo, hi, count } = mascaraParDeSeccion(sec, filtros.ignorarAyudantiaOpcional);
+      const { lo, hi, count } = mascaraParDeSeccion(sec, filtros.ignorarAyudantiaOpcional, ignorarAyud);
       return {
         sec,
         lo,
         hi,
         count,
         sinVac: sec.vacantes <= 0 ? 1 : 0,
-        score: heuristicaSeccion(sec, lo, hi, criterio),
+        score: heuristicaSeccion(sec, lo, hi, criterio, pesos),
       };
     });
     // Preordenar secciones de mejor a peor según criterio para tightening inmediato del B&B
@@ -548,19 +671,32 @@ export function generarHorarios(
     if (truncado) return;
 
     if (idx === nRamos) {
+      const metricas = metricasDesdeMascaras(lo, hi, sinVac, pesos);
+      if (maxVentanas !== null && metricas.ventanas > maxVentanas) return;
       totalEncontrados++;
-      const metricas = metricasDesdeMascaras(lo, hi, sinVac);
       if (heap.length < K || esPeor(heap[0].metricas, metricas)) {
         heapPush({ elegidas: elegidas.slice(), metricas });
       }
       return;
     }
 
+    // Poda por maxVentanas duro del usuario
+    if (maxVentanas !== null) {
+      const ventActual =
+        VENTANAS_LUT[lo & 0x1ff] +
+        VENTANAS_LUT[(lo >>> 9) & 0x1ff] +
+        VENTANAS_LUT[(lo >>> 18) & 0x1ff] +
+        VENTANAS_LUT[hi & 0x1ff] +
+        VENTANAS_LUT[(hi >>> 9) & 0x1ff] +
+        VENTANAS_LUT[(hi >>> 18) & 0x1ff];
+      if (ventActual - maxBloquesRestantes[idx] > maxVentanas) return;
+    }
+
     // Poda Branch-and-Bound cuando el Top-K ya está lleno
     if (heap.length === K) {
       const worst = heap[0].metricas;
       if (criterio === "god") {
-        if (cotaSuperiorGod(lo, hi, sinVac, maxBloquesRestantes[idx]) < worst.puntajeGod) {
+        if (cotaInferiorPenalizacion(lo, hi, sinVac, maxBloquesRestantes[idx], pesos) > worst.penalizacion) {
           return;
         }
       } else if (criterio === "dias") {
@@ -651,10 +787,33 @@ export function generarHorarios(
     };
   });
 
+  let parEnConflicto: [string, string] | undefined;
+  if (totalEncontrados === 0) {
+    outer: for (let i = 0; i < nRamos; i++) {
+      for (let j = i + 1; j < nRamos; j++) {
+        let compatible = false;
+        for (const a of ordenados[i].opciones) {
+          for (const b of ordenados[j].opciones) {
+            if ((a.lo & b.lo) === 0 && (a.hi & b.hi) === 0) {
+              compatible = true;
+              break;
+            }
+          }
+          if (compatible) break;
+        }
+        if (!compatible) {
+          parEnConflicto = [ordenados[i].ramo.codigo, ordenados[j].ramo.codigo];
+          break outer;
+        }
+      }
+    }
+  }
+
   return {
     horarios,
     totalEncontrados,
     truncado,
+    ...(parEnConflicto ? { parEnConflicto } : {}),
   };
 }
 
@@ -670,14 +829,19 @@ export function verificarTopeSeccion(
   seccionesActuales: SeccionOferta[],
   candidata: SeccionOferta,
   ignorarAyudantiaOpcional: boolean,
+  ignorarAyudantias = false,
+  ignorarAyudantiasRamos?: string[],
 ): ResultadoTope {
-  const candMask = mascaraDeSeccion(candidata, ignorarAyudantiaOpcional);
+  const ignSet = ignorarAyudantiasRamos?.length ? new Set(ignorarAyudantiasRamos) : null;
+  const ignCand = ignorarAyudantias || Boolean(ignSet?.has(candidata.codigo));
+  const candMask = mascaraDeSeccion(candidata, ignorarAyudantiaOpcional, ignCand);
   for (const otra of seccionesActuales) {
     if (otra.codigo === candidata.codigo) continue;
-    const otraMask = mascaraDeSeccion(otra, ignorarAyudantiaOpcional);
+    const ignOtra = ignorarAyudantias || Boolean(ignSet?.has(otra.codigo));
+    const otraMask = mascaraDeSeccion(otra, ignorarAyudantiaOpcional, ignOtra);
     if ((candMask & otraMask) !== 0n) {
       for (const ev of candidata.bloques) {
-        if (ignorarAyudantiaOpcional && ev.tipo === "ayudantia_opcional") continue;
+        if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignCand)) continue;
         if ((otraMask & bitDeBloque(ev.dia, ev.bloque)) !== 0n) {
           return { tope: true, con: otra, dia: ev.dia, bloque: ev.bloque };
         }

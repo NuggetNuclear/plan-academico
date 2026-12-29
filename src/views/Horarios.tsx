@@ -4,35 +4,47 @@ import {
   ArrowLeftRight,
   ArrowRight,
   CalendarClock,
+  CalendarOff,
+  CalendarRange,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Filter,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Upload,
+  X,
   Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { aprobadosSet } from "../core/academic";
 import { analizarRamoEnMalla, codigosRecomendadosDelPlan } from "../core/horarios/malla";
 import {
   aplicarPresetGod,
-  bloquesDePresets,
+  bloquesDeReglas,
   bloquesEfectivosBloqueados,
   calcularMetricas,
   filtrarSeccionesRamo,
   filtrosPorDefecto,
   generarHorarios,
+  preferenciasPuntajePorDefecto,
 } from "../core/horarios/motor";
 import { leerArchivoOferta } from "../core/horarios/parser";
 import {
   BLOQUES_UDP,
+  DIAS_SEMANA,
+  type BloqueId,
   type CriterioOrden,
+  type DiaSemana,
   type FiltrosGenerador,
   type HorarioFavorito,
+  type NivelPrioridad,
   type OfertaAcademica,
+  type PreferenciasPuntaje,
   type PresetGod,
   type SeccionOferta,
 } from "../core/horarios/types";
@@ -49,12 +61,29 @@ const KEY_ESTADO = "notas.v1.horarios.estado";
 const KEY_FAVS = "notas.v1.horarios.favs";
 const KEY_CUSTOM = "notas.v1.horarios.ofertaCustom";
 
-const PRESETS_GOD_UI: { id: PresetGod; etiqueta: string; descripcion: string }[] = [
-  { id: "optimoGod", etiqueta: "✨ Óptimo GOD", descripcion: "Maximiza puntaje GOD (0 ventanas, 3–4 días, viernes libre)" },
-  { id: "menosDias", etiqueta: "🔥 Menos días", descripcion: "Compacta en la menor cantidad de días en campus" },
-  { id: "viernesLibre", etiqueta: "🏖️ Viernes libre", descripcion: "Bloquea todos los bloques del viernes" },
-  { id: "sinBloqueA", etiqueta: "😴 Sin bloque A", descripcion: "Evita clases a las 08:30 AM" },
-  { id: "soloManana", etiqueta: "🌅 Solo mañana", descripcion: "Solo bloques A–D (08:30 a 14:20)" },
+const PRESETS_RAPIDOS_UI: { id: PresetGod; etiqueta: string; descripcion: string; icono: LucideIcon }[] = [
+  { id: "optimoGod", etiqueta: "Óptimo", descripcion: "Minimiza ventanas, días en campus y bloques extremos", icono: Zap },
+  { id: "menosDias", etiqueta: "Menos días", descripcion: "Compacta en la menor cantidad de días en campus", icono: CalendarRange },
+  { id: "viernesLibre", etiqueta: "Viernes libre", descripcion: "Bloquea todos los bloques del viernes", icono: CalendarOff },
+  { id: "sinBloqueA", etiqueta: "Sin bloque A", descripcion: "Evita clases a las 08:30", icono: Clock },
+  { id: "soloManana", etiqueta: "Solo mañana", descripcion: "Solo bloques A–D (08:30 a 14:20)", icono: Sun },
+];
+
+const PREGUNTAS_PUNTAJE: {
+  campo: Exclude<keyof PreferenciasPuntaje, "diaLibrePreferido">;
+  pregunta: string;
+  detalle: string;
+}[] = [
+  { campo: "evitarVentanas", pregunta: "Evitar ventanas entre clases", detalle: "Penaliza huecos libres entre bloques del mismo día" },
+  { campo: "menosDias", pregunta: "Ir menos días al campus", detalle: "Prefiere concentrar clases en 3–4 días" },
+  { campo: "evitarMadrugar", pregunta: "Evitar madrugar (08:30)", detalle: "Penaliza clases en bloque A" },
+  { campo: "evitarTarde", pregunta: "Evitar salir tarde", detalle: "Penaliza bloques G, H e I" },
+];
+
+const NIVELES_PRIORIDAD: { valor: NivelPrioridad; etiqueta: string }[] = [
+  { valor: "bajo", etiqueta: "Poco" },
+  { valor: "normal", etiqueta: "Normal" },
+  { valor: "alto", etiqueta: "Mucho" },
 ];
 
 /** Topes de créditos oficiales UDP/EIT (Art. 16 Regl. Pregrado UDP: 36 cr regular, hasta 42 cr sobrecarga). */
@@ -141,8 +170,10 @@ export function Horarios() {
   const [ramoExpandido, setRamoExpandido] = useState<string | null>(null);
   const [pestanaMovil, setPestanaMovil] = useState<"ramos" | "horario" | "paquetes">("ramos");
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
+  const [puntajeAbierto, setPuntajeAbierto] = useState(false);
 
   const btnFiltrosRef = useRef<HTMLButtonElement>(null);
+  const btnPuntajeRef = useRef<HTMLButtonElement>(null);
   const inputArchivoRef = useRef<HTMLInputElement>(null);
 
   // Cargar oferta precargada 2026-1
@@ -254,8 +285,23 @@ export function Horarios() {
     () =>
       modo === "auto" && resultadoAuto.horarios[indiceSeguro]
         ? resultadoAuto.horarios[indiceSeguro].metricas
-        : calcularMetricas(seccionesActivas, filtros.ignorarAyudantiaOpcional),
-    [modo, resultadoAuto, indiceSeguro, seccionesActivas, filtros.ignorarAyudantiaOpcional],
+        : calcularMetricas(
+            seccionesActivas,
+            filtros.ignorarAyudantiaOpcional,
+            Boolean(filtros.ignorarAyudantias),
+            filtros.ignorarAyudantiasRamos,
+            filtros.preferenciasPuntaje,
+          ),
+    [
+      modo,
+      resultadoAuto,
+      indiceSeguro,
+      seccionesActivas,
+      filtros.ignorarAyudantiaOpcional,
+      filtros.ignorarAyudantias,
+      filtros.ignorarAyudantiasRamos,
+      filtros.preferenciasPuntaje,
+    ],
   );
 
   // Atajos de teclado ← / → para navegar combinaciones en PC
@@ -288,7 +334,11 @@ export function Horarios() {
         setFiltros((f) => {
           const nf = { ...f.seccionesFijas };
           delete nf[codigo];
-          return { ...f, seccionesFijas: nf };
+          return {
+            ...f,
+            seccionesFijas: nf,
+            ignorarAyudantiasRamos: (f.ignorarAyudantiasRamos ?? []).filter((c) => c !== codigo),
+          };
         });
         return prev.filter((c) => c !== codigo);
       }
@@ -309,11 +359,11 @@ export function Horarios() {
   };
 
   const bloquesEfectivos = useMemo(() => bloquesEfectivosBloqueados(filtros), [filtros]);
-  const bloquesPresetSet = useMemo(() => new Set(bloquesDePresets(filtros.presets)), [filtros.presets]);
+  const bloquesReglaSet = useMemo(() => new Set(bloquesDeReglas(filtros)), [filtros]);
 
   const toggleBloqueo = (clave: string) => {
-    if (bloquesPresetSet.has(clave) && !filtros.bloquesBloqueados.includes(clave)) {
-      toast("Bloque restringido por un preset GOD activo. Desactiva el chip para liberarlo.", "info");
+    if (bloquesReglaSet.has(clave) && !filtros.bloquesBloqueados.includes(clave)) {
+      toast("Bloque restringido por un filtro o preset activo. Desactívalo para liberarlo.", "info");
       return;
     }
     setFiltros((f) => {
@@ -322,6 +372,55 @@ export function Horarios() {
       else set.add(clave);
       return { ...f, bloquesBloqueados: [...set] };
     });
+  };
+
+  const toggleDiaBloqueado = (dia: DiaSemana) => {
+    setFiltros((f) => {
+      const set = new Set<DiaSemana>(f.diasBloqueados ?? []);
+      if (set.has(dia)) set.delete(dia);
+      else set.add(dia);
+      return { ...f, diasBloqueados: [...set] };
+    });
+  };
+
+  const prefPuntaje = useMemo(
+    () => ({ ...preferenciasPuntajePorDefecto(), ...(filtros.preferenciasPuntaje ?? {}) }),
+    [filtros.preferenciasPuntaje],
+  );
+
+  const puntajePersonalizado = useMemo(() => {
+    const def = preferenciasPuntajePorDefecto();
+    return (
+      prefPuntaje.evitarVentanas !== def.evitarVentanas ||
+      prefPuntaje.menosDias !== def.menosDias ||
+      prefPuntaje.evitarMadrugar !== def.evitarMadrugar ||
+      prefPuntaje.evitarTarde !== def.evitarTarde ||
+      prefPuntaje.diaLibrePreferido !== def.diaLibrePreferido
+    );
+  }, [prefPuntaje]);
+
+  const actualizarPrefPuntaje = <K extends keyof PreferenciasPuntaje>(
+    campo: K,
+    valor: PreferenciasPuntaje[K],
+  ) => {
+    setFiltros((f) => ({
+      ...f,
+      preferenciasPuntaje: {
+        ...preferenciasPuntajePorDefecto(),
+        ...(f.preferenciasPuntaje ?? {}),
+        [campo]: valor,
+      },
+    }));
+  };
+
+  const limpiarFiltrosHorarios = () => {
+    setFiltros((f) => ({
+      ...filtrosPorDefecto(),
+      orden: f.orden,
+      preferenciasPuntaje: f.preferenciasPuntaje,
+      seccionesFijas: f.seccionesFijas,
+      paquetesExcluidos: f.paquetesExcluidos,
+    }));
   };
 
   const togglePresetGod = (preset: PresetGod) => {
@@ -344,6 +443,15 @@ export function Horarios() {
       if (paquete) nf[codigo] = paquete;
       else delete nf[codigo];
       return { ...f, seccionesFijas: nf };
+    });
+  };
+
+  const toggleIgnorarAyudantiaRamo = (codigo: string) => {
+    setFiltros((f) => {
+      const set = new Set(f.ignorarAyudantiasRamos ?? []);
+      if (set.has(codigo)) set.delete(codigo);
+      else set.add(codigo);
+      return { ...f, ignorarAyudantiasRamos: [...set] };
     });
   };
 
@@ -485,6 +593,12 @@ export function Horarios() {
     (!filtros.soloVacantesCarrera ? 1 : 0) +
     (filtros.soloConVacantes ? 1 : 0) +
     (filtros.ignorarAyudantiaOpcional ? 1 : 0) +
+    (filtros.ignorarAyudantias ? 1 : 0) +
+    (filtros.ignorarAyudantiasRamos?.length ?? 0) +
+    (filtros.diasBloqueados?.length ?? 0) +
+    (filtros.desdeBloque ? 1 : 0) +
+    (filtros.hastaBloque ? 1 : 0) +
+    (typeof filtros.maxVentanas === "number" ? 1 : 0) +
     filtros.bloquesBloqueados.length;
 
   const rangoHorarioTexto =
@@ -618,12 +732,13 @@ export function Horarios() {
               onLimpiarSeleccion={() => {
                 setSeleccionados([]);
                 setSeleccionManual({});
-                setFiltros((f) => ({ ...f, seccionesFijas: {}, paquetesExcluidos: [] }));
+                setFiltros((f) => ({ ...f, seccionesFijas: {}, paquetesExcluidos: [], ignorarAyudantiasRamos: [] }));
               }}
               modo={modo}
               filtros={filtros}
               onFijarSeccion={fijarSeccion}
               onToggleExcluirPaquete={toggleExcluirPaquete}
+              onToggleIgnorarAyudantiaRamo={toggleIgnorarAyudantiaRamo}
               seleccionManual={seleccionManual}
               seccionesManualesActivas={seccionesManuales}
               onElegirSeccionManual={elegirSeccionManual}
@@ -671,7 +786,7 @@ export function Horarios() {
                         }
                         className="rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
                       >
-                        <option value="god">✨ Óptimo GOD</option>
+                        <option value="god">Óptimo global</option>
                         <option value="ventanas">Menos ventanas</option>
                         <option value="dias">Más días libres</option>
                         <option value="temprano">Terminar temprano</option>
@@ -691,13 +806,137 @@ export function Horarios() {
                       Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ""}
                     </Boton>
 
+                    {modo === "auto" && (
+                      <>
+                        <Boton
+                          ref={btnPuntajeRef}
+                          variante={puntajePersonalizado ? "suave" : "secundario"}
+                          tamano="sm"
+                          icono={<Zap className="size-3.5" />}
+                          onClick={() => setPuntajeAbierto((v) => !v)}
+                          aria-haspopup="dialog"
+                          aria-expanded={puntajeAbierto}
+                        >
+                          {puntajePersonalizado ? "Puntaje (personal)" : "Qué valoras más"}
+                        </Boton>
+
+                        <Popover
+                          ancla={btnPuntajeRef}
+                          abierto={puntajeAbierto}
+                          onCerrar={() => setPuntajeAbierto(false)}
+                          ancho={330}
+                        >
+                          <div className="space-y-3 p-3.5">
+                            <div>
+                              <p className="text-[13px] font-bold text-fg">
+                                ¿Qué valoras más en tu horario?
+                              </p>
+                              <p className="text-[11.5px] text-fg-3">
+                                Ajusta cómo ordena y puntúa el optimizador tus combinaciones.
+                              </p>
+                            </div>
+
+                            {PREGUNTAS_PUNTAJE.map((item) => (
+                              <div key={item.campo} className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-[12px] font-semibold text-fg">
+                                    {item.pregunta}
+                                  </span>
+                                </div>
+                                <div
+                                  className="grid grid-cols-3 gap-1"
+                                  role="group"
+                                  aria-label={item.pregunta}
+                                >
+                                  {NIVELES_PRIORIDAD.map((n) => {
+                                    const activo = prefPuntaje[item.campo] === n.valor;
+                                    return (
+                                      <button
+                                        key={n.valor}
+                                        type="button"
+                                        aria-pressed={activo}
+                                        onClick={() => actualizarPrefPuntaje(item.campo, n.valor)}
+                                        className={cx(
+                                          "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
+                                          activo
+                                            ? "border-accent bg-accent text-accent-fg"
+                                            : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                        )}
+                                      >
+                                        {n.etiqueta}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+
+                            <div className="space-y-1">
+                              <span className="text-[12px] font-semibold text-fg">
+                                Día libre preferido
+                              </span>
+                              <div
+                                className="grid grid-cols-3 gap-1"
+                                role="group"
+                                aria-label="Día libre preferido"
+                              >
+                                {(
+                                  [
+                                    ["VI", "Viernes"],
+                                    ["LU", "Lunes"],
+                                    ["ninguno", "Me da igual"],
+                                  ] as const
+                                ).map(([val, label]) => {
+                                  const activo = prefPuntaje.diaLibrePreferido === val;
+                                  return (
+                                    <button
+                                      key={val}
+                                      type="button"
+                                      aria-pressed={activo}
+                                      onClick={() => actualizarPrefPuntaje("diaLibrePreferido", val)}
+                                      className={cx(
+                                        "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
+                                        activo
+                                          ? "border-accent bg-accent text-accent-fg"
+                                          : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                      )}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {puntajePersonalizado && (
+                              <div className="border-t border-line pt-2.5">
+                                <Boton
+                                  variante="fantasma"
+                                  tamano="sm"
+                                  className="w-full"
+                                  onClick={() =>
+                                    setFiltros((f) => ({
+                                      ...f,
+                                      preferenciasPuntaje: preferenciasPuntajePorDefecto(),
+                                    }))
+                                  }
+                                >
+                                  Restablecer valores por defecto
+                                </Boton>
+                              </div>
+                            )}
+                          </div>
+                        </Popover>
+                      </>
+                    )}
+
                     <Popover
                       ancla={btnFiltrosRef}
                       abierto={filtrosAbiertos}
                       onCerrar={() => setFiltrosAbiertos(false)}
-                      ancho={300}
+                      ancho={340}
                     >
-                      <div className="space-y-3 p-3">
+                      <div className="max-h-[75vh] space-y-3 overflow-y-auto p-3.5">
                         <div>
                           <label className="label" htmlFor="filtro-sede">
                             Sede
@@ -722,39 +961,148 @@ export function Horarios() {
                           </select>
                         </div>
 
-                        <Interruptor
-                          checked={filtros.soloVacantesCarrera}
-                          onChange={(v) => setFiltros((f) => ({ ...f, soloVacantesCarrera: v }))}
-                          etiqueta="Solo vacantes de carrera"
-                          descripcion="Oculta paquetes duplicados de Vacantes FG"
-                        />
+                        <div>
+                          <span className="label">Bloquear días completos</span>
+                          <div className="mt-1 grid grid-cols-6 gap-1" role="group" aria-label="Bloquear días completos">
+                            {DIAS_SEMANA.map((d) => {
+                              const bloq = Boolean(filtros.diasBloqueados?.includes(d.id));
+                              return (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  aria-pressed={bloq}
+                                  aria-label={bloq ? `Liberar ${d.nombre}` : `Bloquear ${d.nombre}`}
+                                  onClick={() => toggleDiaBloqueado(d.id)}
+                                  className={cx(
+                                    "min-h-8 rounded-lg border text-[11px] font-bold transition-colors",
+                                    bloq
+                                      ? "border-danger bg-danger-soft text-danger"
+                                      : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                  )}
+                                >
+                                  {d.corto}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
-                        <Interruptor
-                          checked={filtros.soloConVacantes}
-                          onChange={(v) => setFiltros((f) => ({ ...f, soloConVacantes: v }))}
-                          etiqueta="Solo con vacantes > 0"
-                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="label" htmlFor="filtro-desde-bloque">
+                              Desde bloque
+                            </label>
+                            <select
+                              id="filtro-desde-bloque"
+                              className="input"
+                              value={filtros.desdeBloque ?? ""}
+                              onChange={(e) =>
+                                setFiltros((f) => ({
+                                  ...f,
+                                  desdeBloque: (e.target.value || null) as BloqueId | null,
+                                }))
+                              }
+                            >
+                              <option value="">Cualquiera</option>
+                              {BLOQUES_UDP.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.id} ({b.inicio})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="label" htmlFor="filtro-hasta-bloque">
+                              Hasta bloque
+                            </label>
+                            <select
+                              id="filtro-hasta-bloque"
+                              className="input"
+                              value={filtros.hastaBloque ?? ""}
+                              onChange={(e) =>
+                                setFiltros((f) => ({
+                                  ...f,
+                                  hastaBloque: (e.target.value || null) as BloqueId | null,
+                                }))
+                              }
+                            >
+                              <option value="">Cualquiera</option>
+                              {BLOQUES_UDP.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.id} ({b.fin})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
 
-                        <Interruptor
-                          checked={filtros.ignorarAyudantiaOpcional}
-                          onChange={(v) =>
-                            setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: v }))
-                          }
-                          etiqueta="Ignorar ayudantías opcionales"
-                          descripcion="Permite topes solo con ayudantías opcionales"
-                        />
+                        <div>
+                          <label className="label" htmlFor="filtro-max-ventanas">
+                            Máximo de ventanas
+                          </label>
+                          <select
+                            id="filtro-max-ventanas"
+                            className="input"
+                            value={typeof filtros.maxVentanas === "number" ? String(filtros.maxVentanas) : ""}
+                            onChange={(e) =>
+                              setFiltros((f) => ({
+                                ...f,
+                                maxVentanas: e.target.value === "" ? null : Number(e.target.value),
+                              }))
+                            }
+                          >
+                            <option value="">Sin límite</option>
+                            <option value="0">0 ventanas</option>
+                            <option value="1">Hasta 1 ventana</option>
+                            <option value="2">Hasta 2 ventanas</option>
+                            <option value="3">Hasta 3 ventanas</option>
+                            <option value="4">Hasta 4 ventanas</option>
+                            <option value="6">Hasta 6 ventanas</option>
+                          </select>
+                        </div>
 
-                        {filtros.bloquesBloqueados.length > 0 && (
+                        <div className="space-y-2.5 border-t border-line pt-2.5">
+                          <Interruptor
+                            checked={filtros.soloVacantesCarrera}
+                            onChange={(v) => setFiltros((f) => ({ ...f, soloVacantesCarrera: v }))}
+                            etiqueta="Solo vacantes de carrera"
+                            descripcion="Oculta paquetes duplicados de Vacantes FG"
+                          />
+
+                          <Interruptor
+                            checked={filtros.soloConVacantes}
+                            onChange={(v) => setFiltros((f) => ({ ...f, soloConVacantes: v }))}
+                            etiqueta="Solo con vacantes > 0"
+                          />
+
+                          <Interruptor
+                            checked={filtros.ignorarAyudantiaOpcional}
+                            onChange={(v) =>
+                              setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: v }))
+                            }
+                            etiqueta="Ignorar ayudantías opcionales"
+                            descripcion="Permite topes solo con ayudantías opcionales"
+                          />
+
+                          <Interruptor
+                            checked={Boolean(filtros.ignorarAyudantias)}
+                            onChange={(v) =>
+                              setFiltros((f) => ({ ...f, ignorarAyudantias: v }))
+                            }
+                            etiqueta="Ignorar todas las ayudantías"
+                            descripcion="Excluye ayudantías de topes y ventanas"
+                          />
+                        </div>
+
+                        {filtrosActivosCount > 0 && (
                           <div className="border-t border-line pt-2.5">
                             <Boton
                               variante="peligro"
                               tamano="sm"
                               className="w-full"
-                              onClick={() =>
-                                setFiltros((f) => ({ ...f, bloquesBloqueados: [] }))
-                              }
+                              onClick={limpiarFiltrosHorarios}
                             >
-                              Limpiar {filtros.bloquesBloqueados.length} bloques bloqueados
+                              Restablecer filtros ({filtrosActivosCount})
                             </Boton>
                           </div>
                         )}
@@ -801,14 +1149,15 @@ export function Horarios() {
                   )}
                 </div>
 
-                {/* Presets rápidos GOD (1-click, PC + móvil) */}
+                {/* Presets rápidos (1-click, PC + móvil) */}
                 <div
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                   role="group"
-                  aria-label="Presets rápidos GOD"
+                  aria-label="Presets rápidos de horario"
                 >
-                  {PRESETS_GOD_UI.map((p) => {
+                  {PRESETS_RAPIDOS_UI.map((p) => {
                     const activo = presetActivo(p.id);
+                    const Icono = p.icono;
                     return (
                       <button
                         key={p.id}
@@ -817,32 +1166,128 @@ export function Horarios() {
                         title={p.descripcion}
                         onClick={() => togglePresetGod(p.id)}
                         className={cx(
-                          "min-h-9 shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-colors",
+                          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-colors",
                           activo
                             ? "border-accent bg-accent text-accent-fg shadow-soft"
                             : "border-line-strong bg-surface text-fg-2 hover:border-accent/50 hover:text-fg",
                         )}
                       >
-                        {p.etiqueta}
+                        <Icono aria-hidden="true" className="size-3.5 shrink-0" />
+                        <span>{p.etiqueta}</span>
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Resumen de filtros activos (removibles en 1 clic) */}
+                {filtrosActivosCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                    {(filtros.diasBloqueados ?? []).map((dia) => (
+                      <button
+                        key={`dia-${dia}`}
+                        type="button"
+                        onClick={() => toggleDiaBloqueado(dia)}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Sin {DIAS_SEMANA.find((d) => d.id === dia)?.nombre ?? dia}</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    ))}
+                    {filtros.desdeBloque && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, desdeBloque: null }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Desde bloque {filtros.desdeBloque}</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    {filtros.hastaBloque && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, hastaBloque: null }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Hasta bloque {filtros.hastaBloque}</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    {typeof filtros.maxVentanas === "number" && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, maxVentanas: null }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Máx. {filtros.maxVentanas} vent.</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    {filtros.ignorarAyudantias && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, ignorarAyudantias: false }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Sin ayudantías</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    {(filtros.ignorarAyudantiasRamos ?? []).map((cod) => (
+                      <button
+                        key={`ayud-${cod}`}
+                        type="button"
+                        onClick={() => toggleIgnorarAyudantiaRamo(cod)}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Sin ayud. {cod}</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    ))}
+                    {filtros.soloConVacantes && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, soloConVacantes: false }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>Vacantes &gt; 0</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    {filtros.bloquesBloqueados.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltros((f) => ({ ...f, bloquesBloqueados: [] }))}
+                        className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-2 px-2.5 py-0.5 font-semibold text-fg-2 hover:text-fg"
+                      >
+                        <span>{filtros.bloquesBloqueados.length} bloques manuales</span>
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={limpiarFiltrosHorarios}
+                      className="ml-auto text-[11.5px] font-semibold text-accent hover:underline"
+                    >
+                      Limpiar filtros
+                    </button>
+                  </div>
+                )}
 
                 {/* Métricas del horario activo */}
                 {seccionesActivas.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
                     <Insignia
                       tono={
-                        metricasActivas.puntajeGod >= 85
+                        metricasActivas.puntajeGod >= 70
                           ? "ok"
-                          : metricasActivas.puntajeGod >= 70
+                          : metricasActivas.puntajeGod >= 45
                             ? "acento"
                             : "warn"
                       }
                       icono={<Zap className="size-3.5" />}
                     >
-                      {metricasActivas.puntajeGod}/100 GOD
+                      Puntaje {metricasActivas.puntajeGod}/100
                     </Insignia>
                     <Insignia tono={metricasActivas.ventanas === 0 ? "ok" : "neutro"}>
                       {metricasActivas.ventanas}{" "}
@@ -900,7 +1345,9 @@ export function Horarios() {
                         <p className="font-bold">
                           {resultadoAuto.ramoSinOpciones
                             ? `El ramo ${resultadoAuto.ramoSinOpciones} no tiene secciones disponibles con los filtros actuales.`
-                            : "No existe ninguna combinación sin topes para estos ramos con los filtros actuales."}
+                            : resultadoAuto.parEnConflicto
+                              ? `Conflicto directo entre ${resultadoAuto.parEnConflicto[0]} y ${resultadoAuto.parEnConflicto[1]} con los filtros actuales.`
+                              : "No existe ninguna combinación sin topes para estos ramos con los filtros actuales."}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {tienePresetsHorarios && (
@@ -917,6 +1364,33 @@ export function Horarios() {
                               }
                             >
                               Quitar presets horarios
+                            </Boton>
+                          )}
+                          {((filtros.diasBloqueados?.length ?? 0) > 0 || filtros.desdeBloque || filtros.hastaBloque) && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({
+                                  ...f,
+                                  diasBloqueados: [],
+                                  desdeBloque: null,
+                                  hastaBloque: null,
+                                }))
+                              }
+                            >
+                              Quitar restricciones de días/rango
+                            </Boton>
+                          )}
+                          {typeof filtros.maxVentanas === "number" && (
+                            <Boton
+                              variante="secundario"
+                              tamano="sm"
+                              onClick={() =>
+                                setFiltros((f) => ({ ...f, maxVentanas: null }))
+                              }
+                            >
+                              Quitar límite de ventanas
                             </Boton>
                           )}
                           {filtros.bloquesBloqueados.length > 0 && (
@@ -941,15 +1415,15 @@ export function Horarios() {
                               Incluir sin vacantes
                             </Boton>
                           )}
-                          {!filtros.ignorarAyudantiaOpcional && (
+                          {!filtros.ignorarAyudantias && (
                             <Boton
                               variante="secundario"
                               tamano="sm"
                               onClick={() =>
-                                setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: true }))
+                                setFiltros((f) => ({ ...f, ignorarAyudantias: true }))
                               }
                             >
-                              Ignorar ayudantías opcionales
+                              Ignorar ayudantías
                             </Boton>
                           )}
                           {Object.keys(filtros.seccionesFijas).length > 0 && (
@@ -978,6 +1452,8 @@ export function Horarios() {
                     onToggleBloqueo={toggleBloqueo}
                     previewSeccion={previewSeccion}
                     ignorarAyudantiaOpcional={filtros.ignorarAyudantiaOpcional}
+                    ignorarAyudantias={Boolean(filtros.ignorarAyudantias)}
+                    ignorarAyudantiasRamos={filtros.ignorarAyudantiasRamos}
                     onClickRamo={(cod) => {
                       setRamoExpandido(cod);
                       setPestanaMovil("ramos");

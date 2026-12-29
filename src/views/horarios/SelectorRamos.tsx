@@ -38,6 +38,7 @@ interface Props {
   filtros: FiltrosGenerador;
   onFijarSeccion: (codigo: string, paquete: string | null) => void;
   onToggleExcluirPaquete: (paquete: string) => void;
+  onToggleIgnorarAyudantiaRamo: (codigo: string) => void;
   /** En modo manual: paquete elegido por código de ramo. */
   seleccionManual: Record<string, string>;
   seccionesManualesActivas: SeccionOferta[];
@@ -72,6 +73,7 @@ export function SelectorRamos({
   filtros,
   onFijarSeccion,
   onToggleExcluirPaquete,
+  onToggleIgnorarAyudantiaRamo,
   seleccionManual,
   seccionesManualesActivas,
   onElegirSeccionManual,
@@ -245,6 +247,12 @@ export function SelectorRamos({
               });
               const excluidosSet = new Set(filtros.paquetesExcluidos);
               const elegidaManual = seleccionManual[ramo.codigo];
+              const tieneAyudantia = ramo.secciones.some((s) =>
+                s.bloques.some((b) => b.tipo === "ayudantia" || b.tipo === "ayudantia_opcional"),
+              );
+              const ayudIgnorada =
+                Boolean(filtros.ignorarAyudantias) ||
+                Boolean(filtros.ignorarAyudantiasRamos?.includes(ramo.codigo));
 
               return (
                 <li
@@ -274,6 +282,11 @@ export function SelectorRamos({
                         {fija && modo === "auto" && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent">
                             <Lock className="size-2.5" /> Fija
+                          </span>
+                        )}
+                        {tieneAyudantia && ayudIgnorada && (
+                          <span className="inline-flex items-center rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-fg-3">
+                            Sin ayud.
                           </span>
                         )}
                         {info?.estado === "bloqueado" && (
@@ -311,6 +324,31 @@ export function SelectorRamos({
                   {/* Panel expandido: secciones (fijar/excluir en auto, o elegir en manual) */}
                   {expandido && (
                     <div id={`secciones-${ramo.codigo}`} className="border-t border-line bg-surface px-2.5 py-2">
+                      {tieneAyudantia && (
+                        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/60 px-2.5 py-1.5">
+                          <span className="text-[11.5px] font-semibold text-fg-2">
+                            Quitar ayudantía (en gris en grilla)
+                          </span>
+                          <button
+                            type="button"
+                            aria-pressed={ayudIgnorada}
+                            disabled={Boolean(filtros.ignorarAyudantias)}
+                            onClick={() => onToggleIgnorarAyudantiaRamo(ramo.codigo)}
+                            className={cx(
+                              "min-h-7 shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-colors disabled:opacity-60",
+                              ayudIgnorada
+                                ? "bg-fg-3/20 text-fg"
+                                : "bg-surface text-fg-2 hover:text-fg",
+                            )}
+                          >
+                            {filtros.ignorarAyudantias
+                              ? "Global activo"
+                              : ayudIgnorada
+                                ? "Quitada"
+                                : "Quitar"}
+                          </button>
+                        </div>
+                      )}
                       {info?.detalle && (
                         <p className="mb-2 rounded-xl bg-surface-2 px-2.5 py-1.5 text-[11.5px] text-fg-2">
                           {info.detalle}
@@ -332,6 +370,8 @@ export function SelectorRamos({
                                     seccionesManualesActivas,
                                     sec,
                                     filtros.ignorarAyudantiaOpcional,
+                                    Boolean(filtros.ignorarAyudantias),
+                                    filtros.ignorarAyudantiasRamos,
                                   )
                                 : { tope: false };
 
