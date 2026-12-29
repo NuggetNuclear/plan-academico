@@ -1,6 +1,28 @@
 import type { Congelacion } from "./state";
 import type { MallaDef, Ramo, RamoDef } from "./types";
 
+/**
+ * Constantes reglamentarias verificadas UDP / EIT:
+ * - Tope regular: 36 cr./semestre (Regl. Pregrado UDP, Título VII, Art. 16).
+ * - Sobrecarga académica: hasta 42 cr./semestre (+6 cr. = 1 ramo adicional, solicitud a Dirección de Escuela, Art. 16).
+ * - Cursos de verano DEGE: máx. 1 curso/temporada (5 cr., CFG o Inglés).
+ * - Titulación EIT (vigente desde 1-2023): CIT4011 Examen (2), CIT4012 Memoria (1), CIT4013 Taller Prof. (2), CIT4014 Paper (0).
+ * - Levantamiento de prerrequisito / correquisito excepcional: Regl. FIC Art. 30–31 (acotado para MEGA CRAM).
+ */
+export const REGLAMENTO_UDP = {
+  maxCreditosRegular: 36,
+  maxCreditosSobrecarga: 42,
+  maxCursosVeranoDEGE: 1,
+  maxCondicionalesPorSemestre: 1,
+  maxCondicionalesTotal: 3,
+  maxPendientesTitulacion: {
+    CIT4011: 2,
+    CIT4012: 1,
+    CIT4013: 2,
+    CIT4014: 0,
+  },
+} as const;
+
 export interface Curriculum {
   malla: MallaDef;
   ramos: Ramo[];
@@ -108,13 +130,16 @@ export function evaluarReglaPractica(ramo: Ramo, completados: Set<string>): Eval
 export interface EvaluacionTitulacion {
   ok: boolean;
   faltan: string[];
+  /** Prácticas/pasantías pendientes: según reglamento EIT deben estar aprobadas antes de titularse. */
+  practicasPendientes: string[];
   maxPendientes: number;
   viaNombre: string;
 }
 
 /**
- * Reglamento de Titulación EIT UDP (malla antigua): evalúa cuántos ramos hasta S10
- * faltan por aprobar según la vía (Examen: 0, Memoria: máx. 1, Taller Profesional: máx. 2, Paper: 0).
+ * Reglamento de Titulación EIT UDP (vigente desde 1-2023): evalúa cuántos ramos hasta S10
+ * faltan por aprobar según la vía (Examen: máx. 2, Memoria: máx. 1, Taller Profesional: máx. 2, Paper: 0).
+ * Las prácticas/pasantías profesionales deben estar aprobadas.
  */
 export function evaluarReglaTitulacion(
   cur: Curriculum,
@@ -128,12 +153,15 @@ export function evaluarReglaTitulacion(
     : vias.reduce((mejor, v) => (v.maxPendientes > mejor.maxPendientes ? v : mejor), vias[0]);
   const maxPendientes = via?.maxPendientes ?? 0;
   const hasta = (tit?.semestre ?? 11) - 1;
-  const faltan = cur.ramos
-    .filter((r) => r.id !== tit?.id && r.semestre >= 1 && r.semestre <= hasta && !completados.has(r.id))
-    .map((r) => r.id);
+  const pendientesRamos = cur.ramos.filter(
+    (r) => r.id !== tit?.id && r.semestre >= 1 && r.semestre <= hasta && !completados.has(r.id),
+  );
+  const faltan = pendientesRamos.map((r) => r.id);
+  const practicasPendientes = pendientesRamos.filter((r) => !!r.reglaPractica).map((r) => r.id);
   return {
-    ok: faltan.length <= maxPendientes,
+    ok: faltan.length <= maxPendientes && practicasPendientes.length === 0,
     faltan,
+    practicasPendientes,
     maxPendientes,
     viaNombre: via?.nombre ?? "Actividad de Titulación",
   };
@@ -160,15 +188,23 @@ export function nombrePeriodoCalendario(semestreAcademico: number, congelaciones
   return semestreCalendario(semestreAcademico, congelaciones) % 2 === 1 ? "1.er semestre del año" : "2.º semestre del año";
 }
 
-/** Largo de la cadena de prerrequisitos pendientes que parte en cada ramo (1 = no desbloquea nada pendiente). */
-export function profundidades(cur: Curriculum, pendientes: Set<string>): Record<string, number> {
+/**
+ * Largo de la cadena de prerrequisitos pendientes que parte en cada ramo (1 = no desbloquea nada pendiente).
+ * Los ramos en `omitirCosto` (ej. prácticas de verano que no consumen semestre regular) aportan 0 al largo.
+ */
+export function profundidades(
+  cur: Curriculum,
+  pendientes: Set<string>,
+  omitirCosto?: ReadonlySet<string>,
+): Record<string, number> {
   const memo: Record<string, number> = {};
   const prof = (id: string): number => {
     if (memo[id] !== undefined) return memo[id];
-    memo[id] = 1;
+    const costo = omitirCosto?.has(id) ? 0 : 1;
+    memo[id] = costo;
     let max = 0;
     (cur.desbloquea[id] ?? []).forEach((h) => pendientes.has(h) && (max = Math.max(max, prof(h))));
-    return (memo[id] = 1 + max);
+    return (memo[id] = costo + max);
   };
   pendientes.forEach(prof);
   return memo;

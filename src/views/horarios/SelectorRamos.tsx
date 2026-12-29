@@ -22,7 +22,7 @@ import type {
   RamoOferta,
   SeccionOferta,
 } from "../../core/horarios/types";
-import { Boton, Insignia, cx } from "../../ui/primitives";
+import { Boton, Insignia, Interruptor, cx } from "../../ui/primitives";
 import { colorDeRamo, resumenBloques } from "./colores";
 
 type FiltroCatalogo = "todos" | "disponibles" | "electivos";
@@ -46,6 +46,9 @@ interface Props {
   ramoExpandido: string | null;
   onExpandirRamo: (codigo: string | null) => void;
   maxCreditos: number;
+  maxCreditosSobrecarga: number;
+  modoCondicional: boolean;
+  onToggleModoCondicional: (v: boolean) => void;
   tieneAvanceMalla: boolean;
 }
 
@@ -76,6 +79,9 @@ export function SelectorRamos({
   ramoExpandido,
   onExpandirRamo,
   maxCreditos,
+  maxCreditosSobrecarga,
+  modoCondicional,
+  onToggleModoCondicional,
   tieneAvanceMalla,
 }: Props) {
   const [busqueda, setBusqueda] = useState("");
@@ -93,7 +99,10 @@ export function SelectorRamos({
   );
 
   const totalCreditos = ramosSeleccionados.reduce((s, r) => s + r.creditos, 0);
-  const pctCreditos = Math.min(100, Math.round((totalCreditos / Math.max(1, maxCreditos)) * 100));
+  const topeActivo = modoCondicional ? maxCreditosSobrecarga : maxCreditos;
+  const pctCreditos = Math.min(100, Math.round((totalCreditos / Math.max(1, topeActivo)) * 100));
+  const enSobrecarga = totalCreditos > maxCreditos && totalCreditos <= maxCreditosSobrecarga;
+  const excedeSobrecarga = totalCreditos > maxCreditosSobrecarga;
   const excedeCreditos = totalCreditos > maxCreditos;
 
   const catalogoFiltrado = useMemo(() => {
@@ -101,7 +110,14 @@ export function SelectorRamos({
     return oferta.ramos.filter((r) => {
       const info = infoPorCodigo.get(r.codigo);
       if (filtroCat === "disponibles") {
-        if (info && info.estado !== "disponible" && info.estado !== "electivo" && info.estado !== "cursando") {
+        const permitidoPorCondicional = modoCondicional && info?.estado === "bloqueado";
+        if (
+          info &&
+          info.estado !== "disponible" &&
+          info.estado !== "electivo" &&
+          info.estado !== "cursando" &&
+          !permitidoPorCondicional
+        ) {
           return false;
         }
       } else if (filtroCat === "electivos") {
@@ -111,7 +127,7 @@ export function SelectorRamos({
       const textoProfs = r.secciones.map((s) => s.profesor).join(" ");
       return normalizarTexto(`${r.codigo} ${r.nombre} ${textoProfs}`).includes(q);
     });
-  }, [oferta.ramos, infoPorCodigo, filtroCat, busqueda]);
+  }, [oferta.ramos, infoPorCodigo, filtroCat, busqueda, modoCondicional]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -123,7 +139,23 @@ export function SelectorRamos({
               Mis ramos ({ramosSeleccionados.length})
             </h2>
             <p className="text-[12px] text-fg-3 tabular">
-              <strong className={excedeCreditos ? "text-danger" : "text-fg"}>{totalCreditos}</strong> / {maxCreditos} créditos
+              <strong
+                className={
+                  excedeSobrecarga
+                    ? "text-danger"
+                    : enSobrecarga
+                      ? "text-warn"
+                      : "text-fg"
+                }
+              >
+                {totalCreditos}
+              </strong>{" "}
+              / {maxCreditos} cr
+              {modoCondicional && (
+                <span className="ml-1 font-semibold text-warn">
+                  (sobrecarga hasta {maxCreditosSobrecarga} cr)
+                </span>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -155,17 +187,37 @@ export function SelectorRamos({
           <div
             className={cx(
               "h-full rounded-full transition-all duration-300",
-              excedeCreditos ? "bg-danger" : "bg-accent",
+              excedeSobrecarga ? "bg-danger" : enSobrecarga ? "bg-warn" : "bg-accent",
             )}
             style={{ width: `${pctCreditos}%` }}
           />
         </div>
-        {excedeCreditos && (
+        {excedeSobrecarga ? (
           <p className="mt-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-danger">
             <AlertTriangle className="size-3.5 shrink-0" />
-            Superas el máximo regular de {maxCreditos} créditos (requiere solicitud de sobrecarga).
+            Supera el tope máximo de sobrecarga ({maxCreditosSobrecarga} créditos).
           </p>
-        )}
+        ) : enSobrecarga ? (
+          <p className="mt-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-warn">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            Sobrecarga (&gt;{maxCreditos} cr., +{totalCreditos - maxCreditos} cr): requiere solicitud a Dirección de Escuela (Art. 16 Regl. Pregrado UDP · tope ref. {maxCreditosSobrecarga} cr).
+          </p>
+        ) : excedeCreditos ? (
+          <p className="mt-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-danger">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            Superas el tope regular de {maxCreditos} créditos (Art. 16 Regl. Pregrado UDP: requiere solicitud de sobrecarga).
+          </p>
+        ) : null}
+
+        {/* Toggle Modo Condicional / Sobrecarga (Cram) */}
+        <div className="mt-2.5 rounded-2xl border border-line bg-surface-2/60 px-3 py-2">
+          <Interruptor
+            checked={modoCondicional}
+            onChange={onToggleModoCondicional}
+            etiqueta="Modo Condicional / Sobrecarga (Cram)"
+            descripcion={`Permite incluir ramos bloqueados como condicionales y eleva el umbral visual a ${maxCreditosSobrecarga} cr.`}
+          />
+        </div>
 
         {/* Lista de ramos seleccionados */}
         {ramosSeleccionados.length === 0 ? (
@@ -220,7 +272,7 @@ export function SelectorRamos({
                             title={info.detalle}
                             className="inline-flex items-center gap-0.5 rounded-full bg-warn-soft px-1.5 py-px text-[10px] font-bold text-warn"
                           >
-                            <AlertTriangle className="size-2.5" /> Req.
+                            <AlertTriangle className="size-2.5" /> Condicional · requiere levantamiento (Dir. Escuela)
                           </span>
                         )}
                       </div>
@@ -478,7 +530,9 @@ export function SelectorRamos({
                         </span>
                         {info && (
                           <Insignia tono={tonoEstado(info)} className="text-[10px] py-0 px-1.5">
-                            {info.etiqueta}
+                            {info.estado === "bloqueado" && modoCondicional
+                              ? "Condicional · levantamiento"
+                              : info.etiqueta}
                           </Insignia>
                         )}
                       </div>

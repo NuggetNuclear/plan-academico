@@ -1,8 +1,32 @@
-import { aprobadosSet, idsReprobandoCurso, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
-import { cumpleRequisitos, evaluarReglaPractica, profundidades, type Curriculum } from "./curriculum";
-import { nombreRamo } from "./academic";
+import { aprobadosSet, idsReprobandoCurso, listaNombres, nombreRamo, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
+import { cumpleRequisitos, evaluarReglaPractica, profundidades, REGLAMENTO_UDP, type Curriculum } from "./curriculum";
+import { plural } from "./format";
 import type { PlanGuardado, TipoSemestrePlan } from "./state";
 import type { Ramo } from "./types";
+
+export type ModoPlan = "normal" | "cram" | "mega-cram";
+
+export type TipoPalanca =
+  | "sobrecarga"
+  | "practica-deuda"
+  | "practica-sobrecupo"
+  | "titulacion-paralelo"
+  | "condicional"
+  | "verano-practica"
+  | "verano-dege";
+
+export interface PalancaPlan {
+  tipo: TipoPalanca;
+  etiqueta: string;
+  detalle: string;
+  tramite: string;
+  /** Semestre(s) donde se aplica esta palanca. */
+  semestre: number;
+  /** Ramo principal asociado (si aplica). */
+  ramoId?: string;
+  /** Ramos relacionados (ej. deuda de práctica, pendientes en paralelo o prerrequisito levantado). */
+  relacionados?: string[];
+}
 
 export interface SemestrePlan {
   numero: number;
@@ -10,6 +34,8 @@ export interface SemestrePlan {
   ramos: Ramo[];
   /** Créditos que ocupan el tope (la práctica en sobrecupo no cuenta). */
   creditos: number;
+  /** Palancas reglamentarias activas en este periodo (Cram / MEGA CRAM). */
+  palancas?: PalancaPlan[];
 }
 
 interface Intercambio {
@@ -28,6 +54,14 @@ export interface Plan {
   creditosPorSemestre: number;
   creditosMaximos: number;
   intercambios: Intercambio[];
+  /** Modo con el que se generó este plan. */
+  modo?: ModoPlan;
+  /** Palancas reglamentarias aplicadas en el plan (Cram / MEGA CRAM). */
+  palancasUsadas?: PalancaPlan[];
+  /** Semestres regulares ahorrados frente al mejor plan normal. */
+  semestresAhorrados?: number;
+  /** Tope de créditos usado al generar el plan (ej. 36 regular, 42 sobrecarga). */
+  topeCreditos?: number;
 }
 
 export interface AuditoriaPlanGuardado {
@@ -65,7 +99,7 @@ export interface ResumenImpactoCurso {
   porRamo: Record<string, ImpactoRamoCurso>;
 }
 
-type Estrategia = "semestre" | "desbloqueo" | "equilibrado";
+type Estrategia = "semestre" | "desbloqueo" | "equilibrado" | "critica";
 type Flex = "flex_last" | "flex_first" | "ingles_first";
 type Curva = "pareja" | "equilibrada" | "creciente" | "decreciente" | "recuperacion";
 
@@ -205,7 +239,7 @@ function generarPlan(
   };
   ubicarPracticasVerano(st.semestreActual);
 
-  const profundidad = profundidades(cur, pendientes);
+  const profundidad = profundidades(cur, pendientes, practicasVerano);
   let credPend = 0;
   pendientes.forEach((id) => {
     const r = map[id];
@@ -285,7 +319,7 @@ function generarPlan(
         (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0) ||
         a.semestre - b.semestre,
     );
-    ordenarPorEstrategia(cur, resto, estrategia, flex);
+    ordenarPorEstrategia(cur, resto, estrategia, flex, profundidad);
 
     const semRamos: Ramo[] = [];
     const idsSem = new Set<string>();
@@ -357,10 +391,21 @@ function generarPlan(
   return semestres;
 }
 
-function ordenarPorEstrategia(cur: Curriculum, lista: Ramo[], est: Estrategia, flex: Flex) {
+function ordenarPorEstrategia(
+  cur: Curriculum,
+  lista: Ramo[],
+  est: Estrategia,
+  flex: Flex,
+  profundidad?: Record<string, number>,
+) {
   const peso = cur.peso;
   lista.sort((a, b) => {
-    if (est === "desbloqueo") {
+    if (est === "critica" && profundidad) {
+      const dp = (profundidad[b.id] || 0) - (profundidad[a.id] || 0);
+      if (dp) return dp;
+      const dw = (peso[b.id] || 0) - (peso[a.id] || 0);
+      if (dw) return dw;
+    } else if (est === "desbloqueo") {
       const d = (peso[b.id] || 0) - (peso[a.id] || 0);
       if (d) return d;
     } else if (est === "semestre") {
@@ -396,6 +441,7 @@ interface ConfigPlan {
 }
 
 const CONFIGS: ConfigPlan[] = [
+  { est: "critica", flex: "flex_last", curva: "pareja", etiqueta: "Ruta crítica óptima", descripcion: "Prioriza siempre la cadena más larga de prerrequisitos para terminar en el mínimo de semestres." },
   { est: "desbloqueo", flex: "flex_last", curva: "equilibrada", etiqueta: "Carga equilibrada", descripcion: "Reparte los créditos de forma pareja y abre antes los ramos de los que dependen más cursos." },
   { est: "semestre", flex: "flex_last", curva: "pareja", etiqueta: "Sigue el orden de la malla", descripcion: "Toma los ramos en el orden oficial, llenando cada semestre." },
   { est: "desbloqueo", flex: "flex_last", curva: "pareja", etiqueta: "Prioriza desbloquear ramos", descripcion: "Adelanta al máximo los ramos que desbloquean otros cursos." },
@@ -914,5 +960,407 @@ export function auditarPlanGuardado(
     faltantes,
     bloqueados,
     yaAprobados,
+  };
+}
+
+// ── Modos Intensivos Reglamentarios: Full Cram y MEGA CRAM ──
+
+function esCandidatoVeranoDEGE(cur: Curriculum, r: Ramo): boolean {
+  return (r.tipo === "CFG" || esIngles(cur, r)) && r.creditos <= 5;
+}
+
+function ordenarCandidatosVeranoDEGE(cur: Curriculum, lista: Ramo[]): Ramo[] {
+  return [...lista].sort((a, b) => {
+    const ingA = esIngles(cur, a) ? 0 : 1;
+    const ingB = esIngles(cur, b) ? 0 : 1;
+    if (ingA !== ingB) return ingA - ingB;
+    if (a.semestre !== b.semestre) return a.semestre - b.semestre;
+    return (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0);
+  });
+}
+
+function generarPlanIntensivo(
+  ctx: Ctx,
+  modo: "cram" | "mega-cram",
+  reprobadosOverride?: ReadonlySet<string>,
+  baseNormalSemestres?: number,
+): Plan | null {
+  const { cur, st } = ctx;
+  const map = cur.map;
+  const pendientes = idsPendientes(ctx, reprobadosOverride);
+  if (pendientes.size === 0) return null;
+
+  const esMega = modo === "mega-cram";
+  const maxCredRegular = cur.maxCreditosSemestre;
+  const maxCred = esMega ? Math.max(maxCredRegular, REGLAMENTO_UDP.maxCreditosSobrecarga) : maxCredRegular;
+  const tit = cur.ramos.find((r) => r.viasTitulacion?.length);
+  const maxPendientesTit = tit?.viasTitulacion?.length
+    ? Math.max(...tit.viasTitulacion.map((v) => v.maxPendientes))
+    : REGLAMENTO_UDP.maxPendientesTitulacion.CIT4013;
+
+  const fallos = intentosFallidosProyectados(ctx, reprobadosOverride);
+  const repCurso = reprobadosEfectivosCurso(ctx, reprobadosOverride);
+  const semestres: SemestrePlan[] = [];
+  const todasPalancas: PalancaPlan[] = [];
+
+  const actuales = ramosSemestreActual(ctx);
+  let numSem = st.semestreActual + 1;
+  if (actuales.length > 0) {
+    semestres.push({
+      numero: st.semestreActual,
+      ramos: actuales,
+      creditos: creditosCarga(ctx, actuales),
+      tipo: "cursando",
+    });
+  } else {
+    numSem = st.semestreActual;
+  }
+
+  const completados = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
+  if (st.modoPractica === "quitar") {
+    [...pendientes].forEach((id) => {
+      if (!map[id]?.reglaPractica) return;
+      pendientes.delete(id);
+      completados.add(id);
+    });
+  }
+
+  /**
+   * Planifica un periodo de verano tras `numeroPrevio`:
+   * - Prácticas/Pasantías sin deuda (200 h, 0 semestres regulares).
+   * - Máx. 1 curso intensivo de verano DEGE (CFG o Inglés, 5 cr.).
+   */
+  const ubicarVerano = (numeroPrevio: number) => {
+    if (pendientes.size === 0) return;
+    const ramosVerano: Ramo[] = [];
+    const palancasVerano: PalancaPlan[] = [];
+
+    // 1. Prácticas/Pasantías con requisitos completos (0 deuda) en verano.
+    for (const id of [...pendientes]) {
+      const r = map[id];
+      if (!r?.reglaPractica) continue;
+      const ev = evaluarReglaPractica(r, completados);
+      if (!ev.ok || ev.deuda.length > 0) continue;
+      ramosVerano.push(r);
+      palancasVerano.push({
+        tipo: "verano-practica",
+        etiqueta: "Práctica en verano",
+        detalle: `${nombreRamo(ctx, r.id)} en verano (mín. 200 h / ≥6 sem.) sin consumir semestre regular.`,
+        tramite: "Inscripción de práctica/pasantía en verano ante Coordinación de Prácticas EIT (cierre aprox. 15 de enero).",
+        semestre: numeroPrevio,
+        ramoId: r.id,
+      });
+    }
+
+    // 2. Máx. 1 curso intensivo DEGE (CFG o Inglés, 5 cr.) por verano.
+    const candidatosDEGE = ordenarCandidatosVeranoDEGE(
+      cur,
+      [...pendientes]
+        .map((id) => map[id])
+        .filter((r): r is Ramo => !!r && esCandidatoVeranoDEGE(cur, r) && r.req.every((x) => completados.has(x))),
+    );
+    const tomadosDEGE = candidatosDEGE.slice(0, REGLAMENTO_UDP.maxCursosVeranoDEGE);
+    for (const r of tomadosDEGE) {
+      ramosVerano.push(r);
+      palancasVerano.push({
+        tipo: "verano-dege",
+        etiqueta: "Verano DEGE",
+        detalle: `Adelanta ${nombreRamo(ctx, r.id)} (${r.creditos} cr.) en temporada de verano DEGE.`,
+        tramite: "Inscripción en Cursos Intensivos de Verano DEGE UDP (máx. 1 curso de 5 cr. por temporada, sin costo, 100% asistencia).",
+        semestre: numeroPrevio,
+        ramoId: r.id,
+      });
+    }
+
+    if (ramosVerano.length === 0) return;
+    semestres.push({
+      numero: numeroPrevio,
+      tipo: "verano",
+      ramos: ramosVerano,
+      creditos: ramosVerano.reduce((s, r) => s + r.creditos, 0),
+      palancas: palancasVerano,
+    });
+    ramosVerano.forEach((r) => {
+      pendientes.delete(r.id);
+      completados.add(r.id);
+    });
+    todasPalancas.push(...palancasVerano);
+  };
+
+  // Solo planificamos verano inmediato si ya cursó al menos un periodo (no antes de entrar a S1).
+  if (actuales.length > 0) {
+    ubicarVerano(st.semestreActual);
+  } else if (completados.size > 0 && st.semestreActual > 1) {
+    ubicarVerano(st.semestreActual - 1);
+  }
+
+  let condicionalesUsados = 0;
+  let iter = 0;
+  const cargaCred = (r: Ramo) => (r.reglaPractica ? 0 : r.creditos);
+
+  while (pendientes.size > 0 && iter < 40) {
+    iter++;
+    const practicasPend = new Set([...pendientes].filter((id) => !!map[id]?.reglaPractica));
+    const prof = profundidades(cur, pendientes, practicasPend);
+
+    const semRamos: Ramo[] = [];
+    const idsSem = new Set<string>();
+    const palancasSem: PalancaPlan[] = [];
+    const condicionalesSem = new Set<string>();
+    let credSem = 0;
+
+    const agregarRamo = (r: Ramo): boolean => {
+      if (idsSem.has(r.id)) return true;
+      const cr = cargaCred(r);
+      if (credSem + cr > maxCred) return false;
+      semRamos.push(r);
+      idsSem.add(r.id);
+      credSem += cr;
+      return true;
+    };
+
+    // Paso A: ramos regulares disponibles (sin prácticas ni titulación).
+    const disponibles: Ramo[] = [];
+    pendientes.forEach((id) => {
+      const r = map[id];
+      if (!r || r.reglaPractica || r.viasTitulacion?.length) return;
+      if (r.req.every((x) => completados.has(x))) disponibles.push(r);
+    });
+
+    disponibles.sort(
+      (a, b) =>
+        (prof[b.id] || 0) - (prof[a.id] || 0) ||
+        ((fallos[b.id] ?? 0) > 0 || repCurso.has(b.id) ? 1 : 0) - ((fallos[a.id] ?? 0) > 0 || repCurso.has(a.id) ? 1 : 0) ||
+        (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0) ||
+        (esFlexible(a) ? 1 : 0) - (esFlexible(b) ? 1 : 0) ||
+        a.semestre - b.semestre,
+    );
+
+    const altaPrioridad = disponibles.filter((r) => (prof[r.id] || 1) >= 2 || (cur.peso[r.id] || 0) > 0 || (fallos[r.id] ?? 0) > 0);
+    const relleno = disponibles.filter((r) => !altaPrioridad.includes(r));
+
+    for (const r of altaPrioridad) agregarRamo(r);
+
+    // Helper para prácticas condicionadas o en sobrecupo en paralelo al semestre.
+    const intentarPracticasSobrecupo = () => {
+      for (const id of [...pendientes]) {
+        if (idsSem.has(id)) continue;
+        const p = map[id];
+        if (!p?.reglaPractica) continue;
+        const ev = evaluarReglaPractica(p, completados);
+        if (!ev.ok) continue;
+        if (ev.deuda.length > 0) {
+          // Práctica condicionada: exige cursar el ramo adeudado en paralelo este mismo semestre.
+          if (!ev.deuda.every((d) => idsSem.has(d))) continue;
+          agregarRamo(p);
+          palancasSem.push({
+            tipo: "practica-deuda",
+            etiqueta: "Práctica condicionada (sobrecupo)",
+            detalle: `${nombreRamo(ctx, p.id)} en sobrecupo con 1 ramo adeudado en paralelo (${listaNombres(ctx, ev.deuda)}).`,
+            tramite: "Solicitud de práctica condicionada EIT (máx. 1 ramo pendiente cursado en paralelo; si repruebas el ramo adeudado, la práctica se reprueba automáticamente).",
+            semestre: numSem,
+            ramoId: p.id,
+            relacionados: ev.deuda,
+          });
+        } else {
+          agregarRamo(p);
+          palancasSem.push({
+            tipo: "practica-sobrecupo",
+            etiqueta: "Práctica en sobrecupo",
+            detalle: `${nombreRamo(ctx, p.id)} en sobrecupo (0 cr. al tope del semestre).`,
+            tramite: "Inscripción de práctica/pasantía en paralelo al semestre regular ante Coordinación de Prácticas EIT.",
+            semestre: numSem,
+            ramoId: p.id,
+          });
+        }
+      }
+    };
+
+    intentarPracticasSobrecupo();
+
+    // Paso C (solo MEGA CRAM): levantamiento de prerrequisito / correquisito excepcional en ruta crítica.
+    if (esMega && condicionalesUsados < REGLAMENTO_UDP.maxCondicionalesTotal) {
+      let agregadosCondSem = 0;
+      const candidatosCond: { ramo: Ramo; levantados: string[] }[] = [];
+      pendientes.forEach((id) => {
+        if (idsSem.has(id)) return;
+        const c = map[id];
+        if (!c || c.reglaPractica || c.viasTitulacion?.length || esFlexible(c) || esIngles(cur, c)) return;
+        const faltan = c.req.filter((x) => !completados.has(x));
+        if (faltan.length === 0) return;
+        // Correquisito estricto de 1 salto: cada prerrequisito faltante se cursa ESTE mismo semestre y no es condicional.
+        if (!faltan.every((x) => idsSem.has(x) && !condicionalesSem.has(x))) return;
+        // Solo cuellos de botella reales en la cadena (profundidad >= 2).
+        if ((prof[c.id] || 1) < 2) return;
+        candidatosCond.push({ ramo: c, levantados: faltan });
+      });
+
+      candidatosCond.sort(
+        (a, b) =>
+          (prof[b.ramo.id] || 0) - (prof[a.ramo.id] || 0) ||
+          (cur.peso[b.ramo.id] || 0) - (cur.peso[a.ramo.id] || 0) ||
+          a.ramo.semestre - b.ramo.semestre,
+      );
+
+      for (const { ramo: c, levantados } of candidatosCond) {
+        if (agregadosCondSem >= REGLAMENTO_UDP.maxCondicionalesPorSemestre) break;
+        if (condicionalesUsados >= REGLAMENTO_UDP.maxCondicionalesTotal) break;
+        if (!agregarRamo(c)) continue;
+        condicionalesSem.add(c.id);
+        agregadosCondSem++;
+        condicionalesUsados++;
+        palancasSem.push({
+          tipo: "condicional",
+          etiqueta: "Condicional · levantamiento",
+          detalle: `Cursa ${nombreRamo(ctx, c.id)} en paralelo con su prerrequisito ${listaNombres(ctx, levantados)}.`,
+          tramite: "Solicitud de levantamiento de prerrequisito / correquisito excepcional ante Dirección de Escuela (Regl. FIC Arts. 30–31, solicitudes-fic.udp.cl).",
+          semestre: numSem,
+          ramoId: c.id,
+          relacionados: levantados,
+        });
+      }
+    }
+
+    // Paso D: rellenar holgura con ramos de profundidad 1 (electivos, CFG, etc.).
+    for (const r of relleno) agregarRamo(r);
+    // Volver a revisar prácticas por si el ramo adeudado estaba en `relleno`.
+    intentarPracticasSobrecupo();
+
+    // Paso E: Titulación en paralelo (CIT4013 Taller Prof. / CIT4011 Examen: máx. 2; CIT4012 Memoria: máx. 1).
+    if (tit && pendientes.has(tit.id) && !idsSem.has(tit.id)) {
+      const restantesTrasEste = [...pendientes].filter((id) => id !== tit.id && !idsSem.has(id));
+      const hayPracticaNoAprobada =
+        semRamos.some((r) => !!r.reglaPractica) || restantesTrasEste.some((id) => !!map[id]?.reglaPractica);
+      if (restantesTrasEste.length === 0 && !hayPracticaNoAprobada) {
+        const pendientesEnParalelo = semRamos.filter((r) => r.id !== tit.id && r.semestre < tit.semestre);
+        if (pendientesEnParalelo.length === 0) {
+          if (semRamos.length === 0 || credSem + tit.creditos <= maxCred) agregarRamo(tit);
+        } else if (pendientesEnParalelo.length <= maxPendientesTit && credSem + tit.creditos <= maxCred) {
+          if (agregarRamo(tit)) {
+            const viasTexto =
+              pendientesEnParalelo.length <= 1
+                ? "CIT4012 Memoria / CIT4013 Taller Prof. / CIT4011 Examen"
+                : "CIT4013 Taller Prof. / CIT4011 Examen";
+            const codigoCorto = pendientesEnParalelo.length <= 1 ? "CIT4012/4013/4011" : "CIT4013/4011";
+            palancasSem.push({
+              tipo: "titulacion-paralelo",
+              etiqueta: `Titulación en paralelo (${codigoCorto})`,
+              detalle: `Inscribe ${nombreRamo(ctx, tit.id)} junto a ${plural(pendientesEnParalelo.length, "ramo pendiente")} (${pendientesEnParalelo.map((r) => nombreRamo(ctx, r.id)).join(", ")}), ahorrando 1 semestre.`,
+              tramite: `Reglamento de Titulación EIT (vigente desde 1-2023): permite cursar ${viasTexto} con hasta ${maxPendientesTit} ramos pendientes en paralelo (prácticas aprobadas). Si repruebas un ramo pendiente, la titulación queda invalidada.`,
+              semestre: numSem,
+              ramoId: tit.id,
+              relacionados: pendientesEnParalelo.map((r) => r.id),
+            });
+          }
+        }
+      }
+    }
+
+    // Respaldo: si nada cupo (ej. ramo único > maxCred), meter al menos uno disponible para no atascarse.
+    if (semRamos.length === 0) {
+      const primero = disponibles[0] ?? (tit && pendientes.has(tit.id) && tit.req.every((x) => completados.has(x)) ? tit : undefined);
+      if (primero) {
+        semRamos.push(primero);
+        idsSem.add(primero.id);
+        credSem += cargaCred(primero);
+      } else {
+        break;
+      }
+    }
+
+    // Paso F: etiquetar sobrecarga si supera el tope regular de la carrera (36 cr.).
+    if (credSem > maxCredRegular) {
+      palancasSem.push({
+        tipo: "sobrecarga",
+        etiqueta: `Sobrecarga (${credSem} cr.)`,
+        detalle: `Supera el tope regular de ${maxCredRegular} cr. en +${credSem - maxCredRegular} cr. (hasta ${maxCred} cr.).`,
+        tramite: "Solicitud de sobrecarga académica ante Dirección de Escuela / Secretaría de Estudios (Regl. Pregrado UDP, Título VII, Art. 16, solicitudes-fic.udp.cl). Requiere buen PPA o estar egresando.",
+        semestre: numSem,
+      });
+    }
+
+    semestres.push({
+      numero: numSem,
+      tipo: "futuro",
+      ramos: semRamos,
+      creditos: credSem,
+      palancas: palancasSem,
+    });
+    semRamos.forEach((r) => {
+      pendientes.delete(r.id);
+      completados.add(r.id);
+    });
+    todasPalancas.push(...palancasSem);
+
+    if (pendientes.size > 0) ubicarVerano(numSem);
+    numSem++;
+  }
+
+  if (pendientes.size > 0) {
+    const resto = [...pendientes].map((id) => map[id]).filter(Boolean);
+    if (resto.length) {
+      semestres.push({
+        numero: numSem,
+        tipo: "overflow",
+        ramos: resto,
+        creditos: resto.reduce((s, r) => s + r.creditos, 0),
+      });
+    }
+  }
+
+  const futuros = semestres.filter((s) => s.tipo === "futuro");
+  const tot = futuros.reduce((t, s) => t + s.creditos, 0);
+  const ahorrados = baseNormalSemestres !== undefined ? Math.max(0, baseNormalSemestres - futuros.length) : 0;
+
+  return {
+    etiqueta: esMega ? "MEGA CRAM (Reglamentario Extremo)" : "Full Cram (Intensivo Reglamentario)",
+    descripcion: esMega
+      ? `Combina sobrecarga hasta ${maxCred} cr., prácticas en verano/sobrecupo, verano DEGE, titulación en paralelo y levantamiento de prerrequisitos en ruta crítica.`
+      : `Maximiza el tope regular (${maxCred} cr.), mueve prácticas y CFG/Inglés a verano/sobrecupo y habilita titulación en paralelo (100% reglamento estándar).`,
+    maxRamos: Math.max(...futuros.map((s) => s.ramos.length), 0),
+    semestres,
+    semestresRestantes: futuros.length,
+    creditosPorSemestre: futuros.length ? Math.round(tot / futuros.length) : 0,
+    creditosMaximos: futuros.reduce((m, s) => Math.max(m, s.creditos), 0),
+    intercambios: [],
+    modo,
+    palancasUsadas: todasPalancas,
+    semestresAhorrados: ahorrados,
+    topeCreditos: maxCred,
+  };
+}
+
+/** Modo Cram (Intensivo Reglamentario): 100% reglas estándar (36 cr., prácticas verano/sobrecupo, DEGE verano, titulación en paralelo). */
+export function generarPlanCram(
+  ctx: Ctx,
+  reprobadosOverride?: ReadonlySet<string>,
+  baseNormalSemestres?: number,
+): Plan | null {
+  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride)[0]?.semestresRestantes;
+  return generarPlanIntensivo(ctx, "cram", reprobadosOverride, base);
+}
+
+/** Modo MEGA CRAM (Reglamentario Extremo): todas las palancas verificadas (sobrecarga 42 cr., condicionales en ruta crítica, prácticas, verano DEGE, titulación en paralelo). */
+export function generarPlanMegaCram(
+  ctx: Ctx,
+  reprobadosOverride?: ReadonlySet<string>,
+  baseNormalSemestres?: number,
+): Plan | null {
+  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride)[0]?.semestresRestantes;
+  return generarPlanIntensivo(ctx, "mega-cram", reprobadosOverride, base);
+}
+
+/** Genera en un solo paso la comparativa completa: Normal (mejor sugerido), Full Cram y MEGA CRAM. */
+export function generarPlanesIntensivos(
+  ctx: Ctx,
+  reprobadosOverride?: ReadonlySet<string>,
+): { normal: Plan | null; cram: Plan | null; megaCram: Plan | null } {
+  const normales = generarPlanes(ctx, reprobadosOverride);
+  const normal = normales[0] ? { ...normales[0], modo: "normal" as const, topeCreditos: maxCreditos(ctx), semestresAhorrados: 0 } : null;
+  const baseSem = normal?.semestresRestantes;
+  return {
+    normal,
+    cram: generarPlanCram(ctx, reprobadosOverride, baseSem),
+    megaCram: generarPlanMegaCram(ctx, reprobadosOverride, baseSem),
   };
 }

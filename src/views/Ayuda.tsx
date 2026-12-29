@@ -1,4 +1,4 @@
-import { BookOpen, Briefcase, Calculator, CalendarDays, ChevronDown, CircleCheck, CircleX, FileUp, Keyboard, Lightbulb, MessageSquare, Route, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, Briefcase, Calculator, CalendarDays, ChevronDown, CircleCheck, CircleX, FileUp, Flame, GitBranch, Keyboard, Lightbulb, MessageSquare, Route, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { nombreRamo, siglaRamo } from "../core/academic";
 import { useCtx } from "../store/app";
 import { Kbd } from "../ui/comun";
@@ -113,10 +113,26 @@ export function Ayuda() {
         </Seccion>
 
         <Seccion id="ayuda-reglas" icono={<ShieldCheck />} titulo={`Reglas de tu carrera · ${ctx.cur.malla.siglaUniversidad ?? ""}`}>
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 font-bold text-fg">
+              <Flame className="size-4 text-accent" /> Tope de créditos y sobrecarga académica
+            </p>
+            <div className="rounded-2xl bg-surface-2 p-3.5">
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  <strong>Carga regular máxima:</strong> <strong>{ctx.cur.malla.maxCreditosSemestre ?? 36} créditos por semestre</strong> (72 créditos por año), aplicable tanto a Malla 2020 como a Malla 2026 (<em>Reglamento de Estudiantes de Pregrado UDP, Título VII, Art. 16</em>).
+                </li>
+                <li>
+                  <strong>Sobrecarga académica (&gt;36 créditos):</strong> requiere <strong>solicitud fundada aprobada por la Dirección de Escuela / Secretaría de Estudios</strong> (vía <code>solicitudes-fic.udp.cl</code>). Se evalúa caso a caso según rendimiento previo (sin causal vigente / buen PPA) o proximidad de egreso y disponibilidad de vacantes; en la práctica suele autorizarse hasta <strong>40–42 créditos</strong> (+1 asignatura).
+                </li>
+              </ul>
+            </div>
+          </div>
+
           {practicas.length > 0 && (
             <div className="space-y-2">
               <p className="flex items-center gap-2 font-bold text-fg">
-                <Briefcase className="size-4 text-accent" /> Prácticas profesionales
+                <Briefcase className="size-4 text-accent" /> Prácticas profesionales y pasantías laborales
               </p>
               {practicas.map((r) => (
                 <div key={r.id} className="rounded-2xl bg-surface-2 p-3.5">
@@ -125,28 +141,39 @@ export function Ayuda() {
                   </p>
                   <ul className="mt-1 list-disc space-y-1 pl-5">
                     <li>
-                      Debes tener aprobado <strong>todo hasta el semestre {r.reglaPractica!.hastaSemestre}</strong>, incluido inglés, no solo los requisitos directos.
+                      Debes tener aprobado <strong>todo hasta el semestre {r.reglaPractica!.hastaSemestre}</strong>, incluido inglés, no solo los requisitos directos (en Malla 2026: 120 cr. + Química para Pasantía I; 240 cr. + Pasantía I para Pasantía II).
                     </li>
                     <li>
-                      Puedes deber <strong>{(r.reglaPractica!.maxDeuda ?? 1) === 1 ? "un ramo" : `${r.reglaPractica!.maxDeuda} ramos`}</strong> y cursarlo en paralelo
+                      <strong>Práctica condicionada:</strong> puedes deber <strong>{(r.reglaPractica!.maxDeuda ?? 1) === 1 ? "máximo un ramo" : `máximo ${r.reglaPractica!.maxDeuda} ramos`}</strong> y cursarlo en paralelo
                       {r.reglaPractica!.sinDeuda?.length ? (
                         <>
                           , excepto <strong>{r.reglaPractica!.sinDeuda.map((id) => nombreRamo(ctx, id)).join(", ")}</strong>
                         </>
                       ) : null}
-                      .
+                      . Si repruebas el ramo pendiente, la práctica queda <strong>automáticamente reprobada/rechazada</strong>.
                     </li>
-                    <li>Si repruebas el ramo que debías, la práctica también queda reprobada.</li>
+                    <li>
+                      <strong>Duración:</strong> mínimo <strong>200 horas cronológicas continuas</strong> en al menos <strong>6 semanas</strong> (presencial, semipresencial o remota).
+                    </li>
                   </ul>
                 </div>
               ))}
-              <p>En Planificación eliges si la práctica cuenta en tu carga, va en sobrecupo, en un {(ctx.cur.malla.periodoVerano ?? "verano").toLowerCase()} o fuera del plan.</p>
+              <ul className="list-disc space-y-1 pl-5 text-[12.5px]">
+                <li>
+                  <strong>Opciones adicionales EIT:</strong> una de las dos prácticas puede reemplazarse por una <strong>Práctica en Investigación</strong> con un académico EIT (200 h / 6 semanas). También es posible cursar ambas prácticas en un mismo semestre si cumples todos los requisitos y plazos.
+                </li>
+                <li>
+                  <strong>Plazos clave:</strong> las solicitudes se envían al menos 1 semana antes de iniciar (cierre habitual de verano aprox. mediados de enero). Para inscribir <strong>Gestión Organizacional</strong>, el informe de Práctica I debe estar aprobado antes del cierre del semestre anterior.
+                </li>
+                <li>En Planificación eliges si la práctica cuenta en tu carga, va en sobrecupo, en un {(ctx.cur.malla.periodoVerano ?? "verano").toLowerCase()} o fuera del plan.</li>
+              </ul>
             </div>
           )}
+
           {titulacion?.viasTitulacion && (
             <div className="space-y-2">
               <p className="flex items-center gap-2 font-bold text-fg">
-                <BookOpen className="size-4 text-accent" /> Reglamento de titulación (malla antigua EIT)
+                <BookOpen className="size-4 text-accent" /> Reglamento de titulación (EIT UDP)
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {titulacion.viasTitulacion.map((v) => (
@@ -155,13 +182,62 @@ export function Ayuda() {
                       <p className="font-semibold text-fg">{v.nombre}</p>
                       <span className="font-mono text-[11px] font-bold text-accent">{v.codigo}</span>
                     </div>
+                    <p className="mt-1 text-[11.5px] font-semibold text-fg-2">
+                      {v.maxPendientes === 0 ? "Requiere malla completa (0 pendientes)" : `Hasta ${v.maxPendientes} ${v.maxPendientes === 1 ? "ramo pendiente" : "ramos pendientes"} en paralelo`}
+                    </p>
                     <p className="mt-1 text-[12.5px]">{v.descripcion}</p>
                   </div>
                 ))}
               </div>
-              {titulacion.aviso && <p className="text-[12.5px]">{titulacion.aviso}</p>}
+              <ul className="list-disc space-y-1 pl-5 text-[12.5px]">
+                <li>
+                  <strong>Titulación en paralelo (modificación EIT 1-2023 / 2026):</strong> inscribir <strong>Examen de Título (CIT4011)</strong> o <strong>Taller Profesional (CIT4013)</strong> con hasta <strong>2 ramos pendientes</strong>, o <strong>Memoria (CIT4012)</strong> con hasta <strong>1 ramo pendiente</strong>, permite ahorrar 1 semestre completo. Las prácticas deben estar aprobadas.
+                </li>
+                <li>
+                  <strong>Condición estricta:</strong> si repruebas cualquiera de las asignaturas pendientes en el semestre, <strong>la vía de titulación queda invalidada</strong> y debes reinscribirla el semestre siguiente. Solo puedes defender sin ramos pendientes ni deudas.
+                </li>
+                <li>
+                  <strong>Si repruebas Memoria o Taller:</strong> pasas directamente a <strong>Examen de Título</strong> en el mismo semestre sin costo adicional. También existe la vía de <strong>Magíster de Continuidad (2×1)</strong> (3 semestres, requiere prácticas aprobadas).
+                </li>
+                <li>
+                  <strong>Plazo máximo:</strong> 2 años contados desde el egreso / aprobación de la última asignatura lectiva (<em>Regl. Pregrado UDP, Art. 47</em>).
+                </li>
+              </ul>
             </div>
           )}
+
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 font-bold text-fg">
+              <GitBranch className="size-4 text-accent" /> Ramos condicionales y levantamiento de prerrequisitos
+            </p>
+            <div className="rounded-2xl bg-surface-2 p-3.5">
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  <strong>Regla general:</strong> durante la toma de ramos solo puedes inscribir asignaturas cuyos prerrequisitos estén aprobados.
+                </li>
+                <li>
+                  <strong>Excepción (levantamiento / correquisito excepcional):</strong> en casos calificados (ramos cuello de botella en ruta crítica o cercanía al egreso), puedes presentar una <strong>solicitud fundada a Dirección de Escuela / Comité de Carrera</strong> vía <code>solicitudes-fic.udp.cl</code> (<em>Regl. FIC, Art. 30–31</em>). Es discrecional y se evalúa caso a caso; en los modos intensivos de la app aparece marcado como <strong>Condicional</strong>.
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 font-bold text-fg">
+              <Sun className="size-4 text-accent" /> Cursos intensivos de verano (DEGE UDP)
+            </p>
+            <div className="rounded-2xl bg-surface-2 p-3.5">
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  <strong>Límite por temporada:</strong> máximo <strong>1 curso de verano</strong> (5 créditos, sin costo adicional, asistencia obligatoria del 100% salvo licencia médica).
+                </li>
+                <li>
+                  <strong>Oferta habitual:</strong> Cursos de Formación General (<strong>CFG</strong>) e <strong>Inglés General (CIG)</strong> para adelantar o aliviar carga del año académico. Las prácticas/pasantías de verano se tramitan aparte con la coordinación EIT.
+                </li>
+              </ul>
+            </div>
+          </div>
+
           <div className="space-y-2">
             <p className="font-bold text-fg">Causales de eliminación (Reglamento de Pregrado UDP, art. 38)</p>
             <Causales
@@ -178,6 +254,11 @@ export function Ayuda() {
               Si caíste en causal y la UDP aceptó tu permanencia, regístralo en Inicio › Tu situación académica. Las reprobaciones no se borran: con la a ya cumplida, cada nueva segunda reprobación te deja otra vez en causal, y con la b, cada nueva tercera reprobación de un ramo. Si la causal fue la c, el semestre siguiente efectivamente cursado no se evalúa por ella. La apelación a la Comisión Especial de Gracia de la Vicerrectoría Académica es solo para la primera vez que caes en causal (art. 40).
             </Aviso>
           </div>
+
+          <p className="text-[12px] text-fg-3">
+            <strong>Fuentes oficiales consultadas:</strong> Reglamento de Estudiantes de Pregrado UDP (Res. Rectoría N° 07/2023, Arts. 16, 38–40 y 47), Reglamento Facultad de Ingeniería y Ciencias UDP, Guía y Charla de Prácticas Profesionales EIT (2025), Descriptores CIT-4300 / CIT-4301 (2026), Reglamento y Charla de Titulación EIT (2026), y Normativa de Cursos Intensivos de Verano DEGE UDP.
+          </p>
+
           <Aviso tono="acento" icono={<Lightbulb />}>
             Mientras más completo esté tu historial en Notas, más precisos son estos cálculos. Son una orientación: la decisión oficial siempre la toma tu universidad.
           </Aviso>

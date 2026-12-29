@@ -12,11 +12,15 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { aprobadosSet } from "../core/academic";
 import { analizarRamoEnMalla, codigosRecomendadosDelPlan } from "../core/horarios/malla";
 import {
+  aplicarPresetGod,
+  bloquesDePresets,
+  bloquesEfectivosBloqueados,
   calcularMetricas,
   filtrarSeccionesRamo,
   filtrosPorDefecto,
@@ -29,6 +33,7 @@ import {
   type FiltrosGenerador,
   type HorarioFavorito,
   type OfertaAcademica,
+  type PresetGod,
   type SeccionOferta,
 } from "../core/horarios/types";
 import { MALLAS_DISPONIBLES, opcionMalla, useApp, useCtx } from "../store/app";
@@ -44,11 +49,24 @@ const KEY_ESTADO = "notas.v1.horarios.estado";
 const KEY_FAVS = "notas.v1.horarios.favs";
 const KEY_CUSTOM = "notas.v1.horarios.ofertaCustom";
 
+const PRESETS_GOD_UI: { id: PresetGod; etiqueta: string; descripcion: string }[] = [
+  { id: "optimoGod", etiqueta: "✨ Óptimo GOD", descripcion: "Maximiza puntaje GOD (0 ventanas, 3–4 días, viernes libre)" },
+  { id: "menosDias", etiqueta: "🔥 Menos días", descripcion: "Compacta en la menor cantidad de días en campus" },
+  { id: "viernesLibre", etiqueta: "🏖️ Viernes libre", descripcion: "Bloquea todos los bloques del viernes" },
+  { id: "sinBloqueA", etiqueta: "😴 Sin bloque A", descripcion: "Evita clases a las 08:30 AM" },
+  { id: "soloManana", etiqueta: "🌅 Solo mañana", descripcion: "Solo bloques A–D (08:30 a 14:20)" },
+];
+
+/** Topes de créditos oficiales UDP/EIT (Art. 16 Regl. Pregrado UDP: 36 cr regular, hasta 42 cr sobrecarga). */
+export const CREDITOS_REGULAR_EIT = 36;
+export const CREDITOS_SOBRECARGA_EIT = 42;
+
 interface EstadoGuardado {
   seleccionados: string[];
   filtros: FiltrosGenerador;
   modo: "auto" | "manual";
   seleccionManual: Record<string, string>;
+  modoCondicional?: boolean;
 }
 
 function cargarEstadoInicial(): EstadoGuardado {
@@ -57,6 +75,7 @@ function cargarEstadoInicial(): EstadoGuardado {
     filtros: filtrosPorDefecto(),
     modo: "auto",
     seleccionManual: {},
+    modoCondicional: false,
   };
   const raw = leerLocal(KEY_ESTADO);
   if (!raw) return def;
@@ -67,6 +86,7 @@ function cargarEstadoInicial(): EstadoGuardado {
       filtros: { ...filtrosPorDefecto(), ...(p.filtros ?? {}) },
       modo: p.modo === "manual" ? "manual" : "auto",
       seleccionManual: p.seleccionManual && typeof p.seleccionManual === "object" ? p.seleccionManual : {},
+      modoCondicional: Boolean(p.modoCondicional),
     };
   } catch {
     return def;
@@ -113,6 +133,7 @@ export function Horarios() {
   const [seleccionados, setSeleccionados] = useState<string[]>(inicial.seleccionados);
   const [filtros, setFiltros] = useState<FiltrosGenerador>(inicial.filtros);
   const [modo, setModo] = useState<"auto" | "manual">(inicial.modo);
+  const [modoCondicional, setModoCondicional] = useState<boolean>(Boolean(inicial.modoCondicional));
   const [seleccionManual, setSeleccionManual] = useState<Record<string, string>>(inicial.seleccionManual);
   const [indiceAuto, setIndiceAuto] = useState(0);
   const [favoritos, setFavoritos] = useState<HorarioFavorito[]>(() => cargarFavoritos());
@@ -155,9 +176,9 @@ export function Horarios() {
   useEffect(() => {
     escribirLocal(
       KEY_ESTADO,
-      JSON.stringify({ seleccionados, filtros, modo, seleccionManual }),
+      JSON.stringify({ seleccionados, filtros, modo, seleccionManual, modoCondicional }),
     );
-  }, [seleccionados, filtros, modo, seleccionManual]);
+  }, [seleccionados, filtros, modo, seleccionManual, modoCondicional]);
 
   useEffect(() => {
     escribirLocal(KEY_FAVS, JSON.stringify(favoritos));
@@ -287,7 +308,14 @@ export function Horarios() {
     setPestanaMovil("horario");
   };
 
+  const bloquesEfectivos = useMemo(() => bloquesEfectivosBloqueados(filtros), [filtros]);
+  const bloquesPresetSet = useMemo(() => new Set(bloquesDePresets(filtros.presets)), [filtros.presets]);
+
   const toggleBloqueo = (clave: string) => {
+    if (bloquesPresetSet.has(clave) && !filtros.bloquesBloqueados.includes(clave)) {
+      toast("Bloque restringido por un preset GOD activo. Desactiva el chip para liberarlo.", "info");
+      return;
+    }
     setFiltros((f) => {
       const set = new Set(f.bloquesBloqueados);
       if (set.has(clave)) set.delete(clave);
@@ -295,6 +323,20 @@ export function Horarios() {
       return { ...f, bloquesBloqueados: [...set] };
     });
   };
+
+  const togglePresetGod = (preset: PresetGod) => {
+    setFiltros((f) => aplicarPresetGod(f, preset));
+  };
+
+  const presetActivo = (preset: PresetGod): boolean => {
+    if (preset === "optimoGod") return filtros.orden === "god";
+    if (preset === "menosDias") return filtros.orden === "dias";
+    return Boolean(filtros.presets?.includes(preset));
+  };
+
+  const tienePresetsHorarios = Boolean(
+    filtros.presets?.some((p) => p === "viernesLibre" || p === "sinBloqueA" || p === "soloManana"),
+  );
 
   const fijarSeccion = (codigo: string, paquete: string | null) => {
     setFiltros((f) => {
@@ -588,7 +630,10 @@ export function Horarios() {
               onHoverSeccion={setPreviewSeccion}
               ramoExpandido={ramoExpandido}
               onExpandirRamo={setRamoExpandido}
-              maxCreditos={ctx.cur.malla.maxCreditosSemestre}
+              maxCreditos={CREDITOS_REGULAR_EIT}
+              maxCreditosSobrecarga={Math.max(CREDITOS_SOBRECARGA_EIT, ctx.cur.malla.maxCreditosSemestre)}
+              modoCondicional={modoCondicional}
+              onToggleModoCondicional={setModoCondicional}
               tieneAvanceMalla={aprobados.size > 0}
             />
           </div>
@@ -626,6 +671,7 @@ export function Horarios() {
                         }
                         className="rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
                       >
+                        <option value="god">✨ Óptimo GOD</option>
                         <option value="ventanas">Menos ventanas</option>
                         <option value="dias">Más días libres</option>
                         <option value="temprano">Terminar temprano</option>
@@ -749,9 +795,49 @@ export function Horarios() {
                   )}
                 </div>
 
+                {/* Presets rápidos GOD (1-click, PC + móvil) */}
+                <div
+                  className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  role="group"
+                  aria-label="Presets rápidos GOD"
+                >
+                  {PRESETS_GOD_UI.map((p) => {
+                    const activo = presetActivo(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={activo}
+                        title={p.descripcion}
+                        onClick={() => togglePresetGod(p.id)}
+                        className={cx(
+                          "shrink-0 rounded-full border px-3 py-1 text-[12px] font-bold transition-colors",
+                          activo
+                            ? "border-accent bg-accent text-accent-fg shadow-soft"
+                            : "border-line-strong bg-surface text-fg-2 hover:border-accent/50 hover:text-fg",
+                        )}
+                      >
+                        {p.etiqueta}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Métricas del horario activo */}
                 {seccionesActivas.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                    <Insignia
+                      tono={
+                        metricasActivas.puntajeGod >= 85
+                          ? "ok"
+                          : metricasActivas.puntajeGod >= 70
+                            ? "acento"
+                            : "warn"
+                      }
+                      icono={<Zap className="size-3.5" />}
+                    >
+                      {metricasActivas.puntajeGod}/100 GOD
+                    </Insignia>
                     <Insignia tono={metricasActivas.ventanas === 0 ? "ok" : "neutro"}>
                       {metricasActivas.ventanas}{" "}
                       {metricasActivas.ventanas === 1 ? "ventana" : "ventanas"}
@@ -760,8 +846,17 @@ export function Horarios() {
                       {metricasActivas.diasConClases}{" "}
                       {metricasActivas.diasConClases === 1 ? "día" : "días"} con clases
                     </Insignia>
+                    {metricasActivas.viernesLibre && (
+                      <Insignia tono="ok">Viernes libre</Insignia>
+                    )}
+                    {metricasActivas.lunesLibre && (
+                      <Insignia tono="ok">Lunes libre</Insignia>
+                    )}
                     {rangoHorarioTexto && <Insignia tono="neutro">{rangoHorarioTexto}</Insignia>}
                     {metricasActivas.tieneSabado && <Insignia tono="warn">Incluye sábado</Insignia>}
+                    {!metricasActivas.todasConVacantes && (
+                      <Insignia tono="warn">Incluye sec. sin vacantes</Insignia>
+                    )}
                     {modo === "auto" && resultadoAuto.horarios.length > 1 && (
                       <span className="ml-auto hidden items-center gap-1 text-[11.5px] text-fg-3 sm:inline-flex">
                         <ArrowLeft className="size-3" />
@@ -801,6 +896,22 @@ export function Horarios() {
                           : "No existe ninguna combinación sin topes para estos ramos con los filtros actuales."}
                       </p>
                       <div className="flex flex-wrap gap-2">
+                        {tienePresetsHorarios && (
+                          <Boton
+                            variante="secundario"
+                            tamano="sm"
+                            onClick={() =>
+                              setFiltros((f) => ({
+                                ...f,
+                                presets: (f.presets ?? []).filter(
+                                  (p) => p !== "viernesLibre" && p !== "sinBloqueA" && p !== "soloManana",
+                                ),
+                              }))
+                            }
+                          >
+                            Quitar presets horarios
+                          </Boton>
+                        )}
                         {filtros.bloquesBloqueados.length > 0 && (
                           <Boton
                             variante="secundario"
@@ -855,7 +966,7 @@ export function Horarios() {
                   <GrillaHorario
                     secciones={seccionesActivas}
                     codigosOrden={seleccionadosValidos}
-                    bloquesBloqueados={filtros.bloquesBloqueados}
+                    bloquesBloqueados={bloquesEfectivos}
                     onToggleBloqueo={toggleBloqueo}
                     previewSeccion={previewSeccion}
                     ignorarAyudantiaOpcional={filtros.ignorarAyudantiaOpcional}
@@ -873,6 +984,7 @@ export function Horarios() {
               <PanelResumen
                 secciones={seccionesActivas}
                 codigosOrden={seleccionadosValidos}
+                infoPorCodigo={infoPorCodigo}
                 periodo={oferta.periodo}
                 carrera={ctx.cur.malla.carrera}
                 horariosAuto={modo === "auto" ? resultadoAuto.horarios : undefined}

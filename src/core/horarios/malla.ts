@@ -21,6 +21,8 @@ export interface InfoRamoOferta {
   /** true si es un electivo profesional (CIT33xx / CIT34xx). */
   esElectivo?: boolean;
   areaElectivo?: "Informática" | "Telecomunicaciones";
+  /** true si el ramo está bloqueado y solo puede tomarse vía levantamiento (Condicional). */
+  puedeSerCondicional?: boolean;
 }
 
 export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = aprobadosSet(ctx)): InfoRamoOferta {
@@ -109,7 +111,14 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
       const faltan = r.req.filter((id) => !apr.has(id)).map((id) => `${siglaRamo(ctx, id)} (${nombreRamo(ctx, id)})`);
       detalle = `Falta aprobar: ${faltan.join(", ")}.`;
     }
-    return { estado: "bloqueado", mallaId, semestreMalla: r.semestre, etiqueta: "Bloqueado", detalle };
+    return {
+      estado: "bloqueado",
+      mallaId,
+      semestreMalla: r.semestre,
+      etiqueta: "Bloqueado",
+      detalle,
+      puedeSerCondicional: !r.reglaPractica,
+    };
   }
 
   // 4. Ramo presente en la oferta pero no obligatorio en la malla antigua (ej. CII2002, PRI0001)

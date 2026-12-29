@@ -14,6 +14,7 @@ import {
   textoPaquetesParaCopiar,
 } from "../../core/horarios/exportar";
 import { alternativasDeSeccion } from "../../core/horarios/motor";
+import type { InfoRamoOferta } from "../../core/horarios/malla";
 import type {
   HorarioFavorito,
   HorarioGenerado,
@@ -26,6 +27,7 @@ import { colorDeRamo, resumenBloques } from "./colores";
 interface Props {
   secciones: SeccionOferta[];
   codigosOrden: string[];
+  infoPorCodigo?: Map<string, InfoRamoOferta>;
   periodo: string;
   carrera: string;
   /** Solo en modo automático: permite cambiar la sección de un ramo sin mover el resto. */
@@ -43,6 +45,7 @@ interface Props {
 export function PanelResumen({
   secciones,
   codigosOrden,
+  infoPorCodigo,
   periodo,
   carrera,
   horariosAuto,
@@ -161,6 +164,9 @@ export function PanelResumen({
                         <span className="text-[13px] font-bold text-fg">{sec.nombre}</span>
                         <Insignia tono="neutro">{sec.creditos} cr</Insignia>
                         {sec.bLearning && <Insignia tono="info">B-Learning</Insignia>}
+                        {infoPorCodigo?.get(sec.codigo)?.estado === "bloqueado" && (
+                          <Insignia tono="warn">Condicional · requiere levantamiento (Dirección de Escuela)</Insignia>
+                        )}
                       </div>
                       <p className="mt-0.5 text-[12px] text-fg-2">
                         {sec.profesor || "Docente por definir"} ·{" "}

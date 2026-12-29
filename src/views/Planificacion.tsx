@@ -10,7 +10,9 @@ import {
   ChevronsUpDown,
   FileDown,
   Flag,
+  Flame,
   FlaskConical,
+  GraduationCap,
   Minus,
   MoveRight,
   PenLine,
@@ -22,6 +24,7 @@ import {
   Sparkles,
   Sun,
   TriangleAlert,
+  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,13 +37,15 @@ import {
   situacionSemestreUDP,
   type RamoEnCurso,
 } from "../core/academic";
-import { fechaEgreso, nombrePeriodoCalendario, rutaCritica } from "../core/curriculum";
+import { fechaEgreso, nombrePeriodoCalendario, REGLAMENTO_UDP, rutaCritica } from "../core/curriculum";
 import { fmtNota, fmtPct, plural } from "../core/format";
 import {
   analizarImpactoCurso,
   creditosSobrecupo,
   deudaPracticaEnPlan,
   esPracticaSobrecupo,
+  generarPlanCram,
+  generarPlanMegaCram,
   guardarPlan,
   idsPendientes,
   intentosFallidosProyectados,
@@ -53,9 +58,11 @@ import {
   puedeMoverRamo,
   reprobadosEfectivosCurso,
   type AuditoriaPlanGuardado,
+  type ModoPlan,
   type Plan,
   type ResumenImpactoCurso,
   type SemestrePlan,
+  type TipoPalanca,
 } from "../core/planner";
 import type { ModoPractica } from "../core/state";
 import type { Ramo } from "../core/types";
@@ -71,6 +78,183 @@ import { restantesDe, usePlanes } from "./plan/usePlanes";
 /** Qué plan se está mirando: el guardado o uno de los generados. Se conserva al cambiar de sección. */
 type Viendo = "guardado" | number;
 let viendoRecordado: Viendo | null = null;
+let modoRecordado: ModoPlan = "normal";
+
+function tonoPalanca(tipo: TipoPalanca): "danger" | "warn" | "acento" | "ok" | "info" {
+  switch (tipo) {
+    case "sobrecarga":
+    case "condicional":
+      return "danger";
+    case "titulacion-paralelo":
+      return "acento";
+    case "practica-deuda":
+      return "warn";
+    case "practica-sobrecupo":
+      return "info";
+    case "verano-practica":
+    case "verano-dege":
+      return "ok";
+  }
+}
+
+/** Selector visual de modo de planificación: Normal, Full Cram y MEGA CRAM. */
+function SelectorModoPlan({
+  modo,
+  onCambiar,
+  planNormal,
+  planCram,
+  planMega,
+}: {
+  modo: ModoPlan;
+  onCambiar: (m: ModoPlan) => void;
+  planNormal: Plan | null;
+  planCram: Plan | null;
+  planMega: Plan | null;
+}) {
+  const ctx = useCtx();
+  const baseSem = planNormal?.semestresRestantes ?? 0;
+
+  const tarjetas: {
+    id: ModoPlan;
+    titulo: string;
+    subtitulo: string;
+    plan: Plan | null;
+    icono: typeof Flag;
+    etiquetaTope: string;
+    acento: string;
+  }[] = [
+    {
+      id: "normal",
+      titulo: "Normal",
+      subtitulo: "Estándar y editable",
+      plan: planNormal,
+      icono: Flag,
+      etiquetaTope: `Hasta ${maxCreditos(ctx)} cr/sem`,
+      acento: "border-accent bg-accent-soft/55",
+    },
+    {
+      id: "cram",
+      titulo: "Full Cram",
+      subtitulo: "Intensivo 100% reglamentario",
+      plan: planCram,
+      icono: Zap,
+      etiquetaTope: `${REGLAMENTO_UDP.maxCreditosRegular} cr · Verano + Titulación`,
+      acento: "border-ok bg-ok-soft/55",
+    },
+    {
+      id: "mega-cram",
+      titulo: "MEGA CRAM",
+      subtitulo: "Reglamentario extremo",
+      plan: planMega,
+      icono: Flame,
+      etiquetaTope: `${REGLAMENTO_UDP.maxCreditosSobrecarga} cr · Sobrecarga + Condicional`,
+      acento: "border-danger bg-danger-soft/55",
+    },
+  ];
+
+  return (
+    <section aria-label="Modo de planificación" className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      {tarjetas.map((t) => {
+        const Icono = t.icono;
+        const activo = modo === t.id;
+        const p = t.plan;
+        const { n, ultimo } = p ? restantesDe(p) : { n: 0, ultimo: null };
+        const ahorra = t.id !== "normal" && p ? Math.max(0, baseSem - n) : 0;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={activo}
+            disabled={!p}
+            onClick={() => onCambiar(t.id)}
+            className={cx(
+              "flex flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left transition-all disabled:opacity-45",
+              activo ? cx(t.acento, "shadow-soft ring-1 ring-inset ring-black/5") : "border-line bg-surface hover:bg-surface-2",
+            )}
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[14px] font-extrabold tracking-tight text-fg">
+                <Icono
+                  aria-hidden="true"
+                  className={cx(
+                    "size-4 shrink-0",
+                    t.id === "mega-cram" ? "text-danger" : t.id === "cram" ? "text-ok" : "text-accent",
+                  )}
+                />
+                {t.titulo}
+              </span>
+              {ahorra > 0 ? (
+                <Insignia tono={t.id === "mega-cram" ? "danger" : "ok"}>
+                  −{plural(ahorra, "semestre")}
+                </Insignia>
+              ) : activo ? (
+                <Insignia tono="acento">Activo</Insignia>
+              ) : null}
+            </div>
+            <p className="text-[12px] font-medium text-fg-2">{t.subtitulo}</p>
+            {p && ultimo !== null ? (
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] text-fg-3">
+                <span className="font-bold text-fg tabular">{plural(n, "semestre")}</span>
+                <span>· Egreso: {fechaEgreso(ctx.st.semestreActual, ultimo, ctx.st.congelaciones)}</span>
+              </div>
+            ) : null}
+            <p className="text-[11px] font-semibold text-fg-3">{t.etiquetaTope}</p>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Resumen de todas las palancas y trámites reglamentarios usados en Cram / MEGA CRAM. */
+function ResumenPalancas({ plan }: { plan: Plan }) {
+  const palancas = plan.palancasUsadas ?? [];
+  if (palancas.length === 0) return null;
+
+  const conteos = new Map<TipoPalanca, { etiqueta: string; count: number; tramite: string }>();
+  for (const p of palancas) {
+    const prev = conteos.get(p.tipo);
+    if (prev) prev.count++;
+    else conteos.set(p.tipo, { etiqueta: p.etiqueta, count: 1, tramite: p.tramite });
+  }
+
+  return (
+    <details className="card group" open={plan.modo === "mega-cram" || undefined}>
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-5 py-3.5 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden">
+        <GraduationCap aria-hidden="true" className="size-4 text-accent" />
+        <span>
+          Trámites y palancas reglamentarias usadas ({palancas.length})
+          <span className="font-normal text-fg-2"> · qué debes solicitar en la EIT / UDP</span>
+        </span>
+        <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-2.5 px-5 pb-4">
+        <div className="flex flex-wrap gap-1.5">
+          {[...conteos.entries()].map(([tipo, info]) => (
+            <Insignia key={tipo} tono={tonoPalanca(tipo)} title={info.tramite}>
+              {info.etiqueta}
+              {info.count > 1 && ` ×${info.count}`}
+            </Insignia>
+          ))}
+        </div>
+        <ul className="divide-y divide-line rounded-2xl bg-surface-2/70 px-3.5 text-[12.5px]">
+          {palancas.map((p, idx) => (
+            <li key={`${p.tipo}-${p.semestre}-${p.ramoId ?? idx}`} className="py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Insignia tono={tonoPalanca(p.tipo)}>{p.etiqueta}</Insignia>
+                <span className="font-bold text-fg">
+                  {p.tipo === "verano-dege" || p.tipo === "verano-practica" ? `Verano ${p.semestre}` : `Semestre ${p.semestre}`}
+                </span>
+              </div>
+              <p className="mt-1 font-medium text-fg">{p.detalle}</p>
+              <p className="mt-0.5 text-[11.5px] text-fg-2">{p.tramite}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
 
 /** Redondea hacia arriba una nota necesaria para nunca mostrar menos de lo que de verdad hace falta. */
 const arriba = (x: number, dec = 1) => Math.ceil(x * 10 ** dec - 1e-9) / 10 ** dec;
@@ -423,9 +607,11 @@ function FilaRamo({
   onMover: (ramo: Ramo, origen: number, el: HTMLElement) => void;
 }) {
   const ctx = useCtx();
+  const esIntensivo = plan.modo === "cram" || plan.modo === "mega-cram";
   const deuda = ramo.reglaPractica ? deudaPracticaEnPlan(ctx, plan, sem, ramo, reprobadosOverride) : [];
-  const sobrecupo = sem.tipo !== "verano" && esPracticaSobrecupo(ctx, ramo);
-  const movible = editando && sem.tipo === "futuro";
+  const sobrecupo = sem.tipo !== "verano" && (esIntensivo ? !!ramo.reglaPractica : esPracticaSobrecupo(ctx, ramo));
+  const palancasRamo = (sem.palancas ?? []).filter((p) => p.ramoId === ramo.id);
+  const movible = editando && sem.tipo === "futuro" && !esIntensivo;
   const esReplanificado = replanificadosIds.has(ramo.id);
   const fallos = fallosProyectados[ramo.id] ?? 0;
   const intento = fallos + 1;
@@ -443,6 +629,11 @@ function FilaRamo({
             {nombreRamo(ctx, ramo.id)}
             {ramo.reglaPractica && <Briefcase aria-label="Práctica profesional" className="size-3.5 shrink-0 text-fg-3" />}
           </p>
+          {palancasRamo.map((p, i) => (
+            <Insignia key={`${p.tipo}-${i}`} tono={tonoPalanca(p.tipo)} title={p.tramite}>
+              {p.etiqueta}
+            </Insignia>
+          ))}
           {esReplanificado && <Insignia tono="warn">Replanificado</Insignia>}
           {intento >= 3 ? (
             <Insignia tono="danger">{intento}.º intento · riesgo causal b</Insignia>
@@ -461,6 +652,17 @@ function FilaRamo({
           )}
           {sobrecupo && <span className="font-semibold text-warn"> · no cuenta en tu máximo (sobrecupo)</span>}
         </p>
+        {palancasRamo.map((p, i) => (
+          <p
+            key={`det-${p.tipo}-${i}`}
+            className={cx(
+              "text-[12px] font-medium",
+              p.tipo === "condicional" ? "text-danger" : p.tipo === "titulacion-paralelo" ? "text-accent" : "text-fg-2",
+            )}
+          >
+            {p.detalle}
+          </p>
+        ))}
         {bloqueoGuardado && bloqueoGuardado.length > 0 && (
           <p className="text-[12px] font-semibold text-danger">
             Falta aprobar antes: {bloqueoGuardado.map((id) => nombreRamo(ctx, id)).join(", ")}.
@@ -518,9 +720,15 @@ function ListaRamos({ sem, info }: { sem: SemestrePlan; info: ContextoListaRamos
 }
 
 /** Créditos del semestre y, si hay congelaciones, a qué mitad del año corresponde. */
-function DetalleSemestre({ sem }: { sem: SemestrePlan }) {
+function DetalleSemestre({ sem, plan }: { sem: SemestrePlan; plan?: Plan }) {
   const ctx = useCtx();
-  const sobre = sem.tipo === "verano" ? 0 : creditosSobrecupo(ctx, sem.ramos);
+  const esIntensivo = plan?.modo === "cram" || plan?.modo === "mega-cram";
+  const sobre =
+    sem.tipo === "verano"
+      ? 0
+      : esIntensivo
+        ? sem.ramos.reduce((s, r) => s + (r.reglaPractica ? r.creditos : 0), 0)
+        : creditosSobrecupo(ctx, sem.ramos);
   return (
     <>
       {sem.creditos} créditos{sobre > 0 && ` + ${sobre} en sobrecupo`} · {plural(sem.ramos.length, "ramo")}
@@ -563,8 +771,13 @@ function SemestreLinea({
               {sem.tipo === "overflow" && <TriangleAlert aria-hidden="true" className="size-4 text-warn" />}
               {etiquetaSemestre(sem, verano)}
               <span className="font-normal text-fg-3">
-                · <DetalleSemestre sem={sem} />
+                · <DetalleSemestre sem={sem} plan={info.plan} />
               </span>
+              {(sem.palancas ?? []).map((p, idx) => (
+                <Insignia key={`${p.tipo}-${idx}`} tono={tonoPalanca(p.tipo)} title={p.tramite}>
+                  {p.etiqueta}
+                </Insignia>
+              ))}
               {tieneReplanificado && <Insignia tono="warn">Incluye replanificado</Insignia>}
               {tieneBloqueo && <Insignia tono="danger">Con requisito pendiente</Insignia>}
             </h3>
@@ -643,11 +856,24 @@ export function Planificacion() {
   const overrideActivo = esSimulacion ? reprobadosActivos : undefined;
 
   const { planes, guardado, auditoriaGuardado, actualizarPlan, restaurar, editado } = usePlanes(overrideActivo);
+  const [modoEstado, setModoEstado] = useState<ModoPlan>(modoRecordado);
   const [viendoEstado, setViendoEstado] = useState<Viendo>(viendoRecordado ?? (guardado ? "guardado" : 0));
   const [editando, setEditando] = useState(false);
   const [expandirTodos, setExpandirTodos] = useState(false);
   const [mover, setMover] = useState<{ ramo: Ramo; origen: number } | null>(null);
   const anclaMover = useRef<HTMLElement | null>(null);
+
+  const planNormalBase = planes[0] ?? null;
+  const baseNormalSem = planNormalBase?.semestresRestantes;
+  const planCram = useMemo(() => generarPlanCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
+  const planMega = useMemo(() => generarPlanMegaCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
+
+  const cambiarModo = (m: ModoPlan) => {
+    modoRecordado = m;
+    setModoEstado(m);
+    setEditando(false);
+    setMover(null);
+  };
 
   const pendientesSet = useMemo(() => idsPendientes(ctx, overrideActivo), [ctx, overrideActivo]);
   const critica = useMemo(() => rutaCritica(ctx.cur, pendientesSet), [ctx.cur, pendientesSet]);
@@ -673,7 +899,9 @@ export function Planificacion() {
     setMover(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const plan = viendo === "guardado" ? guardado : planes[viendo];
+  const planNormalActivo = viendo === "guardado" ? guardado : planes[viendo];
+  const esIntensivo = modoEstado !== "normal";
+  const plan = modoEstado === "cram" ? planCram : modoEstado === "mega-cram" ? planMega : planNormalActivo;
   useEffect(() => {
     if (viendo === viendoEstado) return;
     viendoRecordado = viendo;
@@ -682,7 +910,8 @@ export function Planificacion() {
   }, [viendo, viendoEstado]);
   useEffect(() => setMover(null), [plan]);
 
-  const esGuardado = viendo === "guardado";
+  const esGuardado = !esIntensivo && viendo === "guardado";
+  const topeActivo = plan?.topeCreditos ?? max;
   const setMax = (v: number) => mutar(null, ({ st }) => (st.maxCreditos = Math.max(5, Math.min(ctx.cur.maxCreditosSemestre, v))));
 
   const alternarCurso = (id: string) => {
@@ -735,16 +964,18 @@ export function Planificacion() {
   // Lo que «no cabe» nunca se presenta como algo para inscribir.
   const proximo = futuros.find((s) => s.tipo !== "overflow");
   const despues = futuros.filter((s) => s !== proximo);
-  const yaGuardado = !esGuardado && planCoincide(plan, ctx.st.planFijado);
+  const yaGuardado = !esGuardado && !esIntensivo && planCoincide(plan, ctx.st.planFijado);
   const hayOverflow = plan.semestres.some((s) => s.tipo === "overflow");
-  const nombrePlan = esGuardado
-    ? "Tu plan guardado"
-    : viendo === 0
-      ? `Plan sugerido · ${plan.etiqueta}`
-      : `Otra opción · ${plan.etiqueta}`;
+  const nombrePlan = esIntensivo
+    ? plan.etiqueta
+    : esGuardado
+      ? "Tu plan guardado"
+      : viendo === 0
+        ? `Plan sugerido · ${plan.etiqueta}`
+        : `Otra opción · ${plan.etiqueta}`;
 
   const aplicar = (ramoId: string, origen: number, destino: number) => {
-    if (esGuardado) return;
+    if (esGuardado || esIntensivo || typeof viendo !== "number") return;
     if (puedeMoverRamo(ctx, plan, ramoId, origen, destino, overrideActivo)) {
       actualizarPlan(viendo, moverRamo(ctx, plan, ramoId, origen, destino, overrideActivo));
       toast(`${nombreRamo(ctx, ramoId)} pasó al semestre ${destino}`);
@@ -808,14 +1039,38 @@ export function Planificacion() {
   ];
 
   const boton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-bold transition-colors";
+  const ahorrados = plan.semestresAhorrados ?? 0;
   return (
     <div className="space-y-5">
+      {/* 0. Selector de modo: Normal, Full Cram y MEGA CRAM. */}
+      <SelectorModoPlan
+        modo={modoEstado}
+        onCambiar={cambiarModo}
+        planNormal={planNormalBase}
+        planCram={planCram}
+        planMega={planMega}
+      />
+
       {/* 1. La respuesta: cuándo terminas y con cuántos créditos por semestre. */}
       <section aria-labelledby="plan-titulo" className="hero relative overflow-clip rounded-[1.75rem] p-5 sm:p-7">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.16] px-3 py-1.5 text-[12px] font-bold">
-            {esGuardado ? <BookmarkCheck aria-hidden="true" className="size-3.5" /> : <Flag aria-hidden="true" className="size-3.5" />} {nombrePlan}
+            {modoEstado === "mega-cram" ? (
+              <Flame aria-hidden="true" className="size-3.5" />
+            ) : modoEstado === "cram" ? (
+              <Zap aria-hidden="true" className="size-3.5" />
+            ) : esGuardado ? (
+              <BookmarkCheck aria-hidden="true" className="size-3.5" />
+            ) : (
+              <Flag aria-hidden="true" className="size-3.5" />
+            )}{" "}
+            {nombrePlan}
           </span>
+          {esIntensivo && ahorrados > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-extrabold text-[#3a28c4]">
+              Ahorra {plural(ahorrados, "semestre")} vs Normal
+            </span>
+          )}
           {!esGuardado && esSimulacion && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.22] px-3 py-1.5 text-[12px] font-bold">
               <FlaskConical aria-hidden="true" className="size-3.5" /> Escenario simulado
@@ -834,7 +1089,7 @@ export function Planificacion() {
           Te {restantes === 1 ? "queda" : "quedan"} {plural(restantes, "semestre")}, tomando unos {plan.creditosPorSemestre} créditos por semestre (máx. {plan.creditosMaximos} cr).
           {!esGuardado && plan.descripcion && ` ${plan.descripcion}`}
         </p>
-        {!esGuardado && (
+        {!esGuardado && !esIntensivo && (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px] font-semibold">
             <span id="plan-max">Máximo de créditos por semestre</span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.14] p-1" role="group" aria-labelledby="plan-max">
@@ -849,8 +1104,16 @@ export function Planificacion() {
             <span className="text-white/70">tope de tu carrera: {ctx.cur.maxCreditosSemestre}</span>
           </div>
         )}
+        {esIntensivo && (
+          <p className="mt-3 text-[12.5px] font-semibold text-white/85">
+            {modoEstado === "mega-cram"
+              ? `Tope con sobrecarga reglamentaria: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · requiere solicitud a Dirección de Escuela).`
+              : `Tope reglamentario estándar: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · sin sobrecarga ni levantamientos).`}
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!esGuardado &&
+            !esIntensivo &&
             (yaGuardado ? (
               <span className={cx(boton, "bg-white/[0.16]")}>
                 <Check className="size-4" /> Es tu plan guardado
@@ -868,7 +1131,7 @@ export function Planificacion() {
                 <Bookmark className="size-4" /> Guardar este plan
               </button>
             ))}
-          {!esGuardado && (
+          {!esGuardado && !esIntensivo && (
             <button
               type="button"
               aria-pressed={editando}
@@ -881,9 +1144,14 @@ export function Planificacion() {
               {editando ? <Check className="size-4" /> : <PenLine className="size-4" />} {editando ? "Listo" : "Cambiar ramos de semestre"}
             </button>
           )}
-          {!esGuardado && editado(viendo) && (
+          {!esGuardado && !esIntensivo && typeof viendo === "number" && editado(viendo) && (
             <button type="button" className={cx(boton, "bg-white/[0.16] hover:bg-white/25")} onClick={() => restaurar(viendo)}>
               <RotateCcw className="size-4" /> Deshacer mis cambios
+            </button>
+          )}
+          {esIntensivo && (
+            <button type="button" className={cx(boton, "bg-white/[0.16] hover:bg-white/25")} onClick={() => cambiarModo("normal")}>
+              <Flag className="size-4" /> Volver a plan Normal
             </button>
           )}
           {esGuardado && planes.length > 0 && auditoriaGuardado && !auditoriaGuardado.valido && (
@@ -925,6 +1193,8 @@ export function Planificacion() {
         </Aviso>
       )}
 
+      {esIntensivo && <ResumenPalancas plan={plan} />}
+
       {/* 1.5. Estado en vivo y simulador de los ramos en curso. */}
       <PanelRamosEnCurso
         enCurso={enCurso}
@@ -946,16 +1216,26 @@ export function Planificacion() {
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="text-[12.5px] font-semibold text-fg-2">Tu próximo semestre · {etiquetaSemestre(proximo, verano)}</p>
-              <h2 className="mt-0.5 text-[18px] font-bold tracking-tight">
-                Inscribe {plural(proximo.ramos.length, "ramo")} <span className="font-semibold text-fg-3">· <DetalleSemestre sem={proximo} /></span>
+              <h2 className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[18px] font-bold tracking-tight">
+                <span>
+                  Inscribe {plural(proximo.ramos.length, "ramo")} <span className="font-semibold text-fg-3">· <DetalleSemestre sem={proximo} plan={plan} /></span>
+                </span>
+                {(proximo.palancas ?? []).map((p, idx) => (
+                  <Insignia key={`${p.tipo}-${idx}`} tono={tonoPalanca(p.tipo)} title={p.tramite}>
+                    {p.etiqueta}
+                  </Insignia>
+                ))}
               </h2>
             </div>
             {proximo.tipo === "futuro" && (
               <div className="w-28 shrink-0" aria-hidden="true">
                 <div className="h-1.5 overflow-hidden rounded-full bg-surface-3">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.round((proximo.creditos / max) * 100))}%` }} />
+                  <div
+                    className={cx("h-full rounded-full", proximo.creditos > ctx.cur.maxCreditosSemestre ? "bg-danger" : "bg-accent")}
+                    style={{ width: `${Math.min(100, Math.round((proximo.creditos / topeActivo) * 100))}%` }}
+                  />
                 </div>
-                <p className="mt-1 text-right text-[11px] font-semibold text-fg-3 tabular">{proximo.creditos} / {max} cr</p>
+                <p className="mt-1 text-right text-[11px] font-semibold text-fg-3 tabular">{proximo.creditos} / {topeActivo} cr</p>
               </div>
             )}
           </div>
@@ -1022,7 +1302,7 @@ export function Planificacion() {
       )}
 
       {/* 4. Otras formas de ordenar los ramos. */}
-      {otras.length > 0 && (
+      {!esIntensivo && otras.length > 0 && (
         <section aria-labelledby="plan-otras">
           <h2 id="plan-otras" className="mb-2 px-1 text-[17px] font-bold tracking-tight">Otras formas de ordenar tus ramos</h2>
           <ul className="card divide-y divide-line">

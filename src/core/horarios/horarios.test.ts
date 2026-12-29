@@ -8,12 +8,15 @@ import { generarHorarioICS, textoPaquetesParaCopiar } from "./exportar";
 import { analizarRamoEnMalla, codigosRecomendadosDelPlan } from "./malla";
 import {
   alternativasDeSeccion,
+  aplicarPresetGod,
+  bloquesEfectivosBloqueados,
+  calcularMetricas,
   filtrosPorDefecto,
   generarHorarios,
   verificarTopeSeccion,
 } from "./motor";
 import { bloquesEnRango, parsearHorarioTexto, parsearOfertaXML } from "./parser";
-import type { OfertaAcademica } from "./types";
+import type { OfertaAcademica, SeccionOferta } from "./types";
 
 const oferta = ofertaJSON as OfertaAcademica;
 const cur = construirCurriculum(mallaJSON as MallaDef);
@@ -137,6 +140,189 @@ describe("motor de generación sin topes", () => {
     expect(ics).toContain("RRULE:FREQ=WEEKLY;COUNT=16");
     expect(ics).toContain("END:VCALENDAR");
   });
+
+  it("optimizador GOD (branch-and-bound) encuentra 0 ventanas / alto puntaje en 6 ramos reales 2026-1 en < 100 ms", () => {
+    // 6 ramos pesados de la oferta real 2026-1 (múltiples secciones con cátedras, labs y ayudantías)
+    const ramos = buscar(["CBM1105", "CBM1106", "CBF1002", "CIT2306", "CIT2107", "CIG1002"]);
+    const t0 = performance.now();
+    const res = generarHorarios(ramos, filtrosPorDefecto(), 100);
+    const ms = performance.now() - t0;
+
+    expect(ms).toBeLessThan(100);
+    expect(res.horarios.length).toBeGreaterThan(0);
+
+    const mejor = res.horarios[0];
+    expect(mejor.metricas.ventanas).toBe(0);
+    expect(mejor.metricas.puntajeGod).toBeGreaterThanOrEqual(65);
+    expect(mejor.metricas.puntajeGod).toBeLessThanOrEqual(100);
+
+    // Verificar que los resultados vienen estrictamente ordenados de mejor a peor puntajeGod
+    for (let i = 1; i < res.horarios.length; i++) {
+      expect(res.horarios[i - 1].metricas.puntajeGod).toBeGreaterThanOrEqual(
+        res.horarios[i].metricas.puntajeGod,
+      );
+    }
+  });
+
+  it("supera una búsqueda ingenua limitada a las primeras 2500 combinaciones lexicográficas", () => {
+    // Construir 6 ramos sintéticos con 6 secciones cada uno (6^6 = 46.656 combinaciones)
+    // donde las primeras secciones son malas (muchas ventanas, sábado, bloque A) y la última sección
+    // de cada ramo forma un horario perfecto 100/100 (0 ventanas, 3 días LU-MI, viernes libre, sin A/H/I).
+    const crearSec = (
+      codigo: string,
+      idx: number,
+      bloques: SeccionOferta["bloques"],
+      vacantes = 20,
+    ): SeccionOferta => ({
+      paquete: `${codigo}_VC0${idx}`,
+      codigo,
+      nombre: `Ramo ${codigo}`,
+      creditos: 5,
+      sede: "S-SANTIAGO",
+      seccion: `Sección ${idx}`,
+      categoria: "Vacantes de Carrera",
+      vacantes,
+      profesor: "DOCENTE TEST",
+      bloques,
+    });
+
+    const diasMalos: Array<{ d1: "LU" | "MA" | "MI" | "JU" | "VI" | "SA"; b1: "A" | "H"; d2: "VI" | "SA"; b2: "I" | "G" }> = [
+      { d1: "LU", b1: "A", d2: "VI", b2: "I" },
+      { d1: "MA", b1: "A", d2: "SA", b2: "G" },
+      { d1: "MI", b1: "A", d2: "VI", b2: "G" },
+      { d1: "JU", b1: "A", d2: "SA", b2: "I" },
+      { d1: "LU", b1: "H", d2: "VI", b2: "I" },
+      { d1: "MA", b1: "H", d2: "SA", b2: "G" },
+    ];
+    const bloquesGod: Array<{ dia: "MA" | "MI" | "JU"; bloque: "B" | "C" | "D" }> = [
+      { dia: "MA", bloque: "B" },
+      { dia: "MA", bloque: "C" },
+      { dia: "MI", bloque: "B" },
+      { dia: "MI", bloque: "C" },
+      { dia: "JU", bloque: "B" },
+      { dia: "JU", bloque: "C" },
+    ];
+
+    const ramosSinteticos = Array.from({ length: 6 }, (_, rIdx) => {
+      const cod = `TST${rIdx + 1}`;
+      const malas = Array.from({ length: 5 }, (__, sIdx) =>
+        crearSec(cod, sIdx + 1, [
+          { dia: diasMalos[rIdx].d1, bloque: diasMalos[rIdx].b1, tipo: "catedra", descripcion: "CAT" },
+          { dia: diasMalos[rIdx].d2, bloque: diasMalos[rIdx].b2, tipo: "catedra", descripcion: "CAT" },
+        ]),
+      );
+      // Última sección: compacta en MA/MI/JU bloques B-C (lunes y viernes libres, 0 ventanas, 3 días, sin extremos)
+      const god = crearSec(cod, 6, [
+        { dia: bloquesGod[rIdx].dia, bloque: bloquesGod[rIdx].bloque, tipo: "catedra", descripcion: "CAT" },
+      ]);
+      return {
+        codigo: cod,
+        nombre: `Test ${rIdx + 1}`,
+        creditos: 5,
+        secciones: [...malas, god],
+      };
+    });
+
+    const t0 = performance.now();
+    const res = generarHorarios(ramosSinteticos, filtrosPorDefecto(), 20);
+    const ms = performance.now() - t0;
+
+    expect(ms).toBeLessThan(100);
+    expect(res.horarios.length).toBeGreaterThan(0);
+    // El óptimo global (100/100) está al final del espacio lexicográfico; B&B + preordenamiento lo encuentra al instante.
+    expect(res.horarios[0].metricas.puntajeGod).toBe(100);
+    expect(res.horarios[0].metricas.ventanas).toBe(0);
+    expect(res.horarios[0].metricas.diasConClases).toBe(3);
+    expect(res.horarios[0].metricas.viernesLibre).toBe(true);
+    expect(res.horarios[0].metricas.lunesLibre).toBe(true);
+  });
+
+  it("presets GOD (viernesLibre, sinBloqueA, soloManana, menosDias) se componen sin pisar bloqueos manuales", () => {
+    const ramos = buscar(["CBM1105", "CBM1106", "CIT2306"]);
+    let f = { ...filtrosPorDefecto(), bloquesBloqueados: ["LU-D"] };
+    f = aplicarPresetGod(f, "viernesLibre");
+    f = aplicarPresetGod(f, "sinBloqueA");
+
+    // El bloqueo manual LU-D se conserva intacto junto a los presets
+    const efectivos = bloquesEfectivosBloqueados(f);
+    expect(efectivos).toContain("LU-D");
+    expect(efectivos).toContain("VI-B");
+    expect(efectivos).toContain("MA-A");
+
+    const res = generarHorarios(ramos, f, 50);
+    expect(res.horarios.length).toBeGreaterThan(0);
+    for (const h of res.horarios) {
+      expect(h.metricas.viernesLibre).toBe(true);
+      for (const sec of h.secciones) {
+        expect(sec.bloques.some((b) => b.dia === "VI")).toBe(false);
+        expect(sec.bloques.some((b) => b.bloque === "A")).toBe(false);
+        expect(sec.bloques.some((b) => b.dia === "LU" && b.bloque === "D")).toBe(false);
+      }
+    }
+
+    // Al desactivar viernesLibre, LU-D y sinBloqueA permanecen
+    const f2 = aplicarPresetGod(f, "viernesLibre");
+    expect(f2.bloquesBloqueados).toEqual(["LU-D"]);
+    expect(f2.presets).toContain("sinBloqueA");
+    expect(f2.presets).not.toContain("viernesLibre");
+
+    // menosDias cambia criterio a "dias" y optimoGod vuelve a "god"
+    const fDias = aplicarPresetGod(f2, "menosDias");
+    expect(fDias.orden).toBe("dias");
+    const fGod = aplicarPresetGod(fDias, "optimoGod");
+    expect(fGod.orden).toBe("god");
+  });
+
+  it("puntajeGod premia 0 ventanas, menos días, viernes libre y penaliza bloques extremos / sábado / 0 vacantes", () => {
+    const mk = (
+      codigo: string,
+      bloques: SeccionOferta["bloques"],
+      vacantes = 10,
+    ): SeccionOferta => ({
+      paquete: `${codigo}_VC01`,
+      codigo,
+      nombre: codigo,
+      creditos: 5,
+      sede: "S-SANTIAGO",
+      seccion: "Sección 1",
+      categoria: "Vacantes de Carrera",
+      vacantes,
+      profesor: "PROF",
+      bloques,
+    });
+
+    const ideal = calcularMetricas([
+      mk("R1", [
+        { dia: "MA", bloque: "B", tipo: "catedra", descripcion: "C" },
+        { dia: "MA", bloque: "C", tipo: "catedra", descripcion: "C" },
+      ]),
+      mk("R2", [
+        { dia: "MI", bloque: "B", tipo: "catedra", descripcion: "C" },
+        { dia: "JU", bloque: "B", tipo: "catedra", descripcion: "C" },
+      ]),
+    ]);
+    const conVentanaYExtremo = calcularMetricas([
+      mk("R1", [
+        { dia: "LU", bloque: "A", tipo: "catedra", descripcion: "C" },
+        { dia: "LU", bloque: "C", tipo: "catedra", descripcion: "C" },
+      ]),
+      mk("R2", [
+        { dia: "VI", bloque: "H", tipo: "catedra", descripcion: "C" },
+        { dia: "SA", bloque: "B", tipo: "catedra", descripcion: "C" },
+      ], 0),
+    ]);
+
+    expect(ideal.puntajeGod).toBe(100);
+    expect(ideal.viernesLibre).toBe(true);
+    expect(ideal.todasConVacantes).toBe(true);
+
+    expect(conVentanaYExtremo.ventanas).toBe(1);
+    expect(conVentanaYExtremo.tieneSabado).toBe(true);
+    expect(conVentanaYExtremo.viernesLibre).toBe(false);
+    expect(conVentanaYExtremo.bloquesExtremos).toBe(2);
+    expect(conVentanaYExtremo.todasConVacantes).toBe(false);
+    expect(conVentanaYExtremo.puntajeGod).toBeLessThan(ideal.puntajeGod - 40);
+  });
 });
 
 describe("equivalencias malla antigua y reglamento de titulación EIT", () => {
@@ -151,6 +337,7 @@ describe("equivalencias malla antigua y reglamento de titulación EIT", () => {
     expect(analizarRamoEnMalla(ctx, cbm1100).mallaId).toBe("CBM-1000");
     expect(analizarRamoEnMalla(ctx, cbm1100).estado).toBe("disponible");
     expect(analizarRamoEnMalla(ctx, cbm1102).estado).toBe("bloqueado");
+    expect(analizarRamoEnMalla(ctx, cbm1102).puedeSerCondicional).toBe(true);
     expect(analizarRamoEnMalla(ctx, cit2306).mallaId).toBe("CIT-2006");
     expect(analizarRamoEnMalla(ctx, eii1300).mallaId).toBe("CII-2100");
 
@@ -169,20 +356,23 @@ describe("equivalencias malla antigua y reglamento de titulación EIT", () => {
     expect(evaluarReglaTitulacion(cur, todos, "CIT4013").ok).toBe(true);
     expect(evaluarReglaTitulacion(cur, todos, "CIT4014").ok).toBe(true);
 
-    // 1 pendiente: solo Memoria (CIT4012) y Taller Profesional (CIT4013)
+    // 1 pendiente: Examen de Título (CIT4011, máx. 2), Memoria (CIT4012, máx. 1) y Taller Profesional (CIT4013, máx. 2)
     const menos1 = new Set(hastaS10.slice(1));
-    expect(evaluarReglaTitulacion(cur, menos1, "CIT4011").ok).toBe(false);
+    expect(evaluarReglaTitulacion(cur, menos1, "CIT4011").ok).toBe(true);
     expect(evaluarReglaTitulacion(cur, menos1, "CIT4012").ok).toBe(true);
     expect(evaluarReglaTitulacion(cur, menos1, "CIT4013").ok).toBe(true);
     expect(evaluarReglaTitulacion(cur, menos1, "CIT4014").ok).toBe(false);
 
-    // 2 pendientes: solo Taller Profesional (CIT4013)
+    // 2 pendientes: Examen de Título (CIT4011) y Taller Profesional (CIT4013)
     const menos2 = new Set(hastaS10.slice(2));
+    expect(evaluarReglaTitulacion(cur, menos2, "CIT4011").ok).toBe(true);
     expect(evaluarReglaTitulacion(cur, menos2, "CIT4012").ok).toBe(false);
     expect(evaluarReglaTitulacion(cur, menos2, "CIT4013").ok).toBe(true);
+    expect(evaluarReglaTitulacion(cur, menos2, "CIT4014").ok).toBe(false);
 
     // 3 pendientes: ninguna
     const menos3 = new Set(hastaS10.slice(3));
+    expect(evaluarReglaTitulacion(cur, menos3, "CIT4011").ok).toBe(false);
     expect(evaluarReglaTitulacion(cur, menos3, "CIT4013").ok).toBe(false);
   });
 });

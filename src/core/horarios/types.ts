@@ -70,7 +70,14 @@ export interface OfertaAcademica {
   ramos: RamoOferta[];
 }
 
-export type CriterioOrden = "ventanas" | "dias" | "temprano" | "tarde";
+export type CriterioOrden = "god" | "ventanas" | "dias" | "temprano" | "tarde";
+
+export type PresetGod =
+  | "optimoGod"
+  | "menosDias"
+  | "viernesLibre"
+  | "sinBloqueA"
+  | "soloManana";
 
 export interface FiltrosGenerador {
   /** Sedes permitidas (vacío = todas). */
@@ -81,7 +88,7 @@ export interface FiltrosGenerador {
   soloConVacantes: boolean;
   /** Ignora topes causados exclusivamente por ayudantías opcionales. */
   ignorarAyudantiaOpcional: boolean;
-  /** Claves "DIA-BLOQUE" (ej. "VI-A") bloqueadas por el usuario. */
+  /** Claves "DIA-BLOQUE" (ej. "VI-A") bloqueadas manualmente por el usuario. */
   bloquesBloqueados: string[];
   /** Sección fijada (paquete) por código de ramo. */
   seccionesFijas: Record<string, string>;
@@ -89,6 +96,8 @@ export interface FiltrosGenerador {
   paquetesExcluidos: string[];
   /** Criterio principal de ordenamiento. */
   orden: CriterioOrden;
+  /** Presets rápidos GOD activos (componibles con bloquesBloqueados manuales). */
+  presets?: PresetGod[];
 }
 
 export interface MetricasHorario {
@@ -97,6 +106,16 @@ export interface MetricasHorario {
   primerBloque: number; // 0..8 (A..I), 9 si sin bloques
   ultimoBloque: number; // 0..8 (A..I), -1 si sin bloques
   tieneSabado: boolean;
+  /** Puntaje compuesto 0..100 (mayor = mejor horario GOD). */
+  puntajeGod: number;
+  /** true si el viernes queda completamente libre. */
+  viernesLibre: boolean;
+  /** true si el lunes queda completamente libre. */
+  lunesLibre: boolean;
+  /** Cantidad de bloques extremos usados (A 08:30, H 18:50, I 20:15). */
+  bloquesExtremos: number;
+  /** true si todas las secciones del horario tienen vacantes > 0. */
+  todasConVacantes: boolean;
 }
 
 export interface HorarioGenerado {
