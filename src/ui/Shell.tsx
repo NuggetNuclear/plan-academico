@@ -383,7 +383,7 @@ function SelectorTema() {
 
 const PILDORA = "inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-[12px] font-semibold text-fg-2 shadow-soft";
 
-function SelectorMalla({ className }: { className?: string }) {
+function SelectorMalla() {
   const mallaId = useApp((s) => s.mallaId);
   const malla = useApp((s) => s.malla);
   const cambiando = useApp((s) => s.cambiandoMalla);
@@ -404,13 +404,10 @@ function SelectorMalla({ className }: { className?: string }) {
         aria-expanded={abierto}
         aria-label={`Malla activa: ${actual.nombre}. Cambiar malla`}
         title="Malla activa — clic para cambiar"
-        className={cx(
-          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-3 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60",
-          className,
-        )}
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-3 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60"
       >
         <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="truncate">Malla: {actual.nombreCorto}</span>
+        <span className="truncate">{actual.nombreCorto}</span>
         <ChevronDown aria-hidden="true" className={cx("size-3.5 shrink-0 transition-transform", abierto && "rotate-180")} />
       </button>
       <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={296}>
@@ -485,7 +482,9 @@ function Encabezado() {
               </span>
             </div>
           </div>
-          <SelectorMalla className="hidden sm:inline-flex" />
+          <div className="hidden sm:block">
+            <SelectorMalla />
+          </div>
           <button
             type="button"
             onClick={() => setPaleta(true)}
@@ -495,20 +494,23 @@ function Encabezado() {
             <span>Buscar ramo o acción</span>
             <kbd className="ml-4 rounded-md bg-surface-2 px-1.5 font-mono text-[10.5px]">{mac ? "⌘" : "Ctrl"} K</kbd>
           </button>
-          <BotonIcono etiqueta="Buscar" className="md:hidden" onClick={() => setPaleta(true)}>
-            <Search className="size-[18px]" />
-          </BotonIcono>
-          <BotonIcono
-            etiqueta={puedeDeshacer ? `Deshacer: ${ultimo}` : "Nada que deshacer"}
-            disabled={!puedeDeshacer}
-            className={cx(!puedeDeshacer && "hidden sm:inline-flex")}
-            onClick={() => {
-              const e = useApp.getState().deshacer();
-              if (e) toast(`Deshecho: ${e}`, "info");
-            }}
-          >
-            <Undo2 className="size-[18px]" />
-          </BotonIcono>
+          <div className="md:hidden">
+            <BotonIcono etiqueta="Buscar" onClick={() => setPaleta(true)}>
+              <Search className="size-[18px]" />
+            </BotonIcono>
+          </div>
+          <div className={cx(!puedeDeshacer && "hidden sm:block")}>
+            <BotonIcono
+              etiqueta={puedeDeshacer ? `Deshacer: ${ultimo}` : "Nada que deshacer"}
+              disabled={!puedeDeshacer}
+              onClick={() => {
+                const e = useApp.getState().deshacer();
+                if (e) toast(`Deshecho: ${e}`, "info");
+              }}
+            >
+              <Undo2 className="size-[18px]" />
+            </BotonIcono>
+          </div>
           <SelectorTema />
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
