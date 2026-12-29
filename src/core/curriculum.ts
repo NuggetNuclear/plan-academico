@@ -105,6 +105,40 @@ export function evaluarReglaPractica(ramo: Ramo, completados: Set<string>): Eval
   return { ok, faltan, deuda: ok ? faltan : [], bloqueanPorSinDeuda: faltan.filter((id) => sinDeuda.has(id)) };
 }
 
+export interface EvaluacionTitulacion {
+  ok: boolean;
+  faltan: string[];
+  maxPendientes: number;
+  viaNombre: string;
+}
+
+/**
+ * Reglamento de Titulación EIT UDP (malla antigua): evalúa cuántos ramos hasta S10
+ * faltan por aprobar según la vía (Examen: 0, Memoria: máx. 1, Taller Profesional: máx. 2, Paper: 0).
+ */
+export function evaluarReglaTitulacion(
+  cur: Curriculum,
+  completados: Set<string>,
+  codigoVia?: string,
+): EvaluacionTitulacion {
+  const tit = cur.ramos.find((r) => r.viasTitulacion?.length);
+  const vias = tit?.viasTitulacion ?? [];
+  const via = codigoVia
+    ? vias.find((v) => v.codigo.toUpperCase() === codigoVia.toUpperCase())
+    : vias.reduce((mejor, v) => (v.maxPendientes > mejor.maxPendientes ? v : mejor), vias[0]);
+  const maxPendientes = via?.maxPendientes ?? 0;
+  const hasta = (tit?.semestre ?? 11) - 1;
+  const faltan = cur.ramos
+    .filter((r) => r.id !== tit?.id && r.semestre >= 1 && r.semestre <= hasta && !completados.has(r.id))
+    .map((r) => r.id);
+  return {
+    ok: faltan.length <= maxPendientes,
+    faltan,
+    maxPendientes,
+    viaNombre: via?.nombre ?? "Actividad de Titulación",
+  };
+}
+
 // ── Congelaciones ──
 
 /** Convierte el semestre académico en semestre calendario considerando las pausas. */

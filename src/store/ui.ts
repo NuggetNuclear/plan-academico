@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
-export type Vista = "inicio" | "notas" | "agenda" | "malla" | "planificacion" | "simulaciones" | "estadisticas" | "configuracion" | "ayuda";
-export const VISTAS: Vista[] = ["inicio", "notas", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"];
+export type Vista = "inicio" | "notas" | "horarios" | "agenda" | "malla" | "planificacion" | "simulaciones" | "estadisticas" | "configuracion" | "ayuda";
+export const VISTAS: Vista[] = ["inicio", "notas", "horarios", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"];
 
 type TipoToast = "ok" | "error" | "info";
 
@@ -96,7 +96,7 @@ function inicioPreferido(): InicioAlAbrir {
 
 /** Sin hash en la URL, la app abre en la pantalla elegida en Ajustes. */
 export function vistaDesdeHash(): Vista {
-  const h = location.hash.replace("#", "").split("/")[0] as Vista;
+  const h = (typeof location !== "undefined" ? location.hash : "").replace("#", "").split("/")[0] as Vista;
   if (!h) return inicioPreferido();
   return VISTAS.includes(h) ? h : "inicio";
 }

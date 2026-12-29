@@ -3,6 +3,7 @@ import {
   Briefcase,
   Check,
   CheckCheck,
+  CheckCircle2,
   ChevronDown,
   CircleSlash,
   FileDown,
@@ -36,12 +37,12 @@ import { evaluarReglaPractica, rutaCritica } from "../core/curriculum";
 import { normalizarTexto, plural } from "../core/format";
 import { idsPendientes } from "../core/planner";
 import type { Ramo } from "../core/types";
-import { useApp, useCtx, accionDeshacer } from "../store/app";
+import { opcionMalla, useApp, useCtx, accionDeshacer } from "../store/app";
 import { alternarRapido, desmarcar, marcableComoCompleto, marcarAprobado, marcarCursando, marcarSemestres } from "../store/mutaciones";
 import { confirmar, pedirTexto, toast, useUI } from "../store/ui";
 import { colorTipo, etiquetaTipo, NotaChip } from "../ui/comun";
 import { CabeceraModal, Modal, OpcionMenu, PieModal, Popover } from "../ui/overlays";
-import { Boton, BotonIcono, Interruptor, Segmentado, Tarjeta, cx } from "../ui/primitives";
+import { Boton, BotonIcono, Insignia, Interruptor, Segmentado, Tarjeta, cx } from "../ui/primitives";
 import { ExportarMalla } from "./malla/ExportarMalla";
 
 type Filtro = "todos" | "disponible" | "aprobado" | "cursando" | "pendientes";
@@ -238,6 +239,8 @@ export function Malla() {
   const ctx = useCtx();
   const { cur, st } = ctx;
   const mutar = useApp((s) => s.mutar);
+  const mallaId = useApp((s) => s.mallaId);
+  const mallaActual = opcionMalla(mallaId);
   const irA = useUI((s) => s.irA);
   const foco = useUI((s) => s.foco);
   const limpiarFoco = useUI((s) => s.limpiarFoco);
@@ -363,10 +366,15 @@ export function Malla() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[13px] text-fg-2">
-        <span>
-          Semestre {ctx.st.semestreActual} · {ctx.st.inglesEximido ? `${plural(ctx.st.inglesEximido, "nivel", "niveles")} de inglés eximido${ctx.st.inglesEximido === 1 ? "" : "s"}` : "sin inglés eximido"}
-          {ctx.st.congelaciones.length > 0 && ` · ${plural(ctx.st.congelaciones.length, "congelación", "congelaciones")}`}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Insignia tono="ok" icono={<CheckCircle2 className="size-3.5" />}>
+            {mallaActual.nombre}
+          </Insignia>
+          <span>
+            Semestre {ctx.st.semestreActual} · {ctx.st.inglesEximido ? `${plural(ctx.st.inglesEximido, "nivel", "niveles")} de inglés eximido${ctx.st.inglesEximido === 1 ? "" : "s"}` : "sin inglés eximido"}
+            {ctx.st.congelaciones.length > 0 && ` · ${plural(ctx.st.congelaciones.length, "congelación", "congelaciones")}`}
+          </span>
+        </div>
         <button type="button" className="inline-flex min-h-9 items-center gap-1 font-bold text-accent hover:underline" onClick={() => irA("configuracion")}>
           Editar tus datos académicos
         </button>

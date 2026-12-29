@@ -34,6 +34,7 @@ function Causales({ items }: { items: [string, string][] }) {
 export function Ayuda() {
   const ctx = useCtx();
   const practicas = ctx.cur.ramos.filter((r) => r.reglaPractica);
+  const titulacion = ctx.cur.ramos.find((r) => r.viasTitulacion?.length);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const mod = mac ? "⌘" : "Ctrl";
 
@@ -140,6 +141,25 @@ export function Ayuda() {
                 </div>
               ))}
               <p>En Planificación eliges si la práctica cuenta en tu carga, va en sobrecupo, en un {(ctx.cur.malla.periodoVerano ?? "verano").toLowerCase()} o fuera del plan.</p>
+            </div>
+          )}
+          {titulacion?.viasTitulacion && (
+            <div className="space-y-2">
+              <p className="flex items-center gap-2 font-bold text-fg">
+                <BookOpen className="size-4 text-accent" /> Reglamento de titulación (malla antigua EIT)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {titulacion.viasTitulacion.map((v) => (
+                  <div key={v.codigo} className="rounded-2xl bg-surface-2 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-fg">{v.nombre}</p>
+                      <span className="font-mono text-[11px] font-bold text-accent">{v.codigo}</span>
+                    </div>
+                    <p className="mt-1 text-[12.5px]">{v.descripcion}</p>
+                  </div>
+                ))}
+              </div>
+              {titulacion.aviso && <p className="text-[12.5px]">{titulacion.aviso}</p>}
             </div>
           )}
           <div className="space-y-2">

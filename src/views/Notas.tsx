@@ -1,4 +1,4 @@
-import { Calculator, CalendarDays, FileDown, FolderPlus, Search, Ticket, Trash2, Plus, NotebookPen, MoreHorizontal } from "lucide-react";
+import { Calculator, CalendarClock, CalendarDays, FileDown, FolderPlus, Search, Ticket, Trash2, Plus, NotebookPen, MoreHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   calcularPPA,
@@ -329,6 +329,7 @@ function RegistroNotas() {
             <MoreHorizontal className="size-5" />
           </BotonIcono>
           <Popover ancla={refMenu} abierto={menu} onCerrar={() => setMenu(false)} ancho={260}>
+            <OpcionMenu icono={<CalendarClock />} onClick={opcion(() => irA("horarios"))} descripcion="Arma tu horario sin topes con la oferta 2026-1">Toma de ramos (Horarios)</OpcionMenu>
             <OpcionMenu icono={<Calculator />} onClick={opcion(() => setModalEscala(true))} descripcion="Convierte puntaje en nota">Escala de notas</OpcionMenu>
             <OpcionMenu icono={<CalendarDays />} onClick={opcion(() => irA("agenda"))} descripcion="Tus evaluaciones por fecha y exportación al calendario">Ver agenda</OpcionMenu>
             <OpcionMenu icono={<FileDown />} onClick={opcion(exportarPDF)} descripcion="Todas tus notas finales y PPA">Exportar PDF</OpcionMenu>

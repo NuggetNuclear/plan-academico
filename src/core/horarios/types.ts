@@ -1,0 +1,113 @@
+// Tipos de datos del Generador de Horarios (Toma de Ramos UDP - EIT).
+
+export type DiaSemana = "LU" | "MA" | "MI" | "JU" | "VI" | "SA";
+export type BloqueId = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I";
+
+export const DIAS_SEMANA: { id: DiaSemana; nombre: string; corto: string }[] = [
+  { id: "LU", nombre: "Lunes", corto: "Lun" },
+  { id: "MA", nombre: "Martes", corto: "Mar" },
+  { id: "MI", nombre: "Miércoles", corto: "Mié" },
+  { id: "JU", nombre: "Jueves", corto: "Jue" },
+  { id: "VI", nombre: "Viernes", corto: "Vie" },
+  { id: "SA", nombre: "Sábado", corto: "Sáb" },
+];
+
+export const BLOQUES_UDP: { id: BloqueId; inicio: string; fin: string; rango: string }[] = [
+  { id: "A", inicio: "08:30", fin: "09:50", rango: "08:30 - 09:50" },
+  { id: "B", inicio: "10:00", fin: "11:20", rango: "10:00 - 11:20" },
+  { id: "C", inicio: "11:30", fin: "12:50", rango: "11:30 - 12:50" },
+  { id: "D", inicio: "13:00", fin: "14:20", rango: "13:00 - 14:20" },
+  { id: "E", inicio: "14:30", fin: "15:50", rango: "14:30 - 15:50" },
+  { id: "F", inicio: "16:00", fin: "17:20", rango: "16:00 - 17:20" },
+  { id: "G", inicio: "17:25", fin: "18:45", rango: "17:25 - 18:45" },
+  { id: "H", inicio: "18:50", fin: "20:10", rango: "18:50 - 20:10" },
+  { id: "I", inicio: "20:15", fin: "21:35", rango: "20:15 - 21:35" },
+];
+
+export type TipoEvento = "catedra" | "ayudantia" | "ayudantia_opcional" | "laboratorio" | "otro";
+
+export interface BloqueEvento {
+  dia: DiaSemana;
+  bloque: BloqueId;
+  tipo: TipoEvento;
+  descripcion: string;
+  profesor?: string;
+}
+
+export interface SeccionOferta {
+  /** Código de paquete único (ej. CIT2007_CA01). */
+  paquete: string;
+  /** Código de la asignatura en la oferta (ej. CIT2007). */
+  codigo: string;
+  /** Nombre legible de la asignatura. */
+  nombre: string;
+  creditos: number;
+  sede: string;
+  /** Etiqueta de sección (ej. "Sección 1"). */
+  seccion: string;
+  /** Categoría del paquete (ej. "Vacantes de Carrera", "Vacantes FG"). */
+  categoria: string;
+  vacantes: number;
+  /** Profesor(es) principal(es) de cátedra (o del primer evento con docente). */
+  profesor: string;
+  /** Bloques horarios de esta sección (cátedras, laboratorios, ayudantías). */
+  bloques: BloqueEvento[];
+  /** true si es modalidad B-Learning. */
+  bLearning?: boolean;
+}
+
+export interface RamoOferta {
+  codigo: string;
+  nombre: string;
+  creditos: number;
+  secciones: SeccionOferta[];
+}
+
+export interface OfertaAcademica {
+  periodo: string;
+  actualizada: string;
+  fuente: string;
+  ramos: RamoOferta[];
+}
+
+export type CriterioOrden = "ventanas" | "dias" | "temprano" | "tarde";
+
+export interface FiltrosGenerador {
+  /** Sedes permitidas (vacío = todas). */
+  sedes: string[];
+  /** Solo "Vacantes de Carrera" (oculta paquetes duplicados de Vacantes FG). */
+  soloVacantesCarrera: boolean;
+  /** Solo secciones con vacantes > 0. */
+  soloConVacantes: boolean;
+  /** Ignora topes causados exclusivamente por ayudantías opcionales. */
+  ignorarAyudantiaOpcional: boolean;
+  /** Claves "DIA-BLOQUE" (ej. "VI-A") bloqueadas por el usuario. */
+  bloquesBloqueados: string[];
+  /** Sección fijada (paquete) por código de ramo. */
+  seccionesFijas: Record<string, string>;
+  /** Paquetes excluidos manualmente por el usuario. */
+  paquetesExcluidos: string[];
+  /** Criterio principal de ordenamiento. */
+  orden: CriterioOrden;
+}
+
+export interface MetricasHorario {
+  ventanas: number;
+  diasConClases: number;
+  primerBloque: number; // 0..8 (A..I), 9 si sin bloques
+  ultimoBloque: number; // 0..8 (A..I), -1 si sin bloques
+  tieneSabado: boolean;
+}
+
+export interface HorarioGenerado {
+  id: string;
+  secciones: SeccionOferta[];
+  metricas: MetricasHorario;
+}
+
+export interface HorarioFavorito {
+  id: string;
+  nombre: string;
+  fecha: string;
+  paquetes: string[];
+}

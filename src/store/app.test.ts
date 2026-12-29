@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import malla from "../../public/carreras/inf.json";
+import mallaNuevaJson from "../../public/carreras/inf-nueva.json";
 import { estadoInicial } from "../core/state";
-import { accionDeshacer, firmaPlanificacion, leerTodosLosEstados, useApp } from "./app";
+import { accionDeshacer, borrarEstadosLocales, CLAVE_MALLA, firmaPlanificacion, leerTodosLosEstados, MALLAS_DISPONIBLES, useApp } from "./app";
 import { useUI } from "./ui";
 
 beforeEach(() => {
   localStorage.clear();
-  useApp.setState({ carga: "cargando", cur: null, malla: null, st: estadoInicial(), pilaDeshacer: [], planesEditados: null });
+  useApp.setState({ carga: "cargando", error: null, mallaId: "inf", cambiandoMalla: false, cur: null, malla: null, st: estadoInicial(), pilaDeshacer: [], planesEditados: null });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -85,5 +86,104 @@ describe("inicio y persistencia", () => {
     const toasts = useUI.getState().toasts;
     expect(toasts.some((t) => t.mensaje === "Hay una versión nueva")).toBe(true);
     expect(toasts.filter((t) => !t.fijo)).toHaveLength(4);
+  });
+});
+
+describe("multi-malla", () => {
+  const mockFetchMallas = () =>
+    vi.fn(async (url: string) => {
+      if (url === "carreras/inf-nueva.json") return { ok: true, json: async () => mallaNuevaJson };
+      if (url === "carreras/inf.json") return { ok: true, json: async () => malla };
+      return { ok: false, json: async () => ({}) };
+    });
+
+  it("usa inf (Malla 2020) por defecto y expone ambas mallas disponibles", async () => {
+    const fetchMock = mockFetchMallas();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(MALLAS_DISPONIBLES.map((m) => [m.id, m.nombre])).toEqual([
+      ["inf", "Malla 2020"],
+      ["inf-nueva", "Malla 2026"],
+    ]);
+    await useApp.getState().iniciar();
+    expect(useApp.getState().mallaId).toBe("inf");
+    expect(fetchMock).toHaveBeenCalledWith("carreras/inf.json");
+  });
+
+  it("cambia entre mallas manteniendo progreso independiente en localStorage", async () => {
+    const fetchMock = mockFetchMallas();
+    vi.stubGlobal("fetch", fetchMock);
+    await useApp.getState().iniciar();
+
+    // Modificar estado en Malla 2020 (inf)
+    useApp.getState().mutar("Semestre en inf", ({ st }) => { st.semestreActual = 4; });
+    expect(useApp.getState().st.semestreActual).toBe(4);
+
+    // Cambiar a inf-nueva
+    const okNueva = await useApp.getState().cambiarMalla("inf-nueva");
+    expect(okNueva).toBe(true);
+    expect(useApp.getState().mallaId).toBe("inf-nueva");
+    expect(useApp.getState().malla?.id).toBe("inf-nueva");
+    expect(localStorage.getItem(CLAVE_MALLA)).toBe("inf-nueva");
+    // inf-nueva parte con estado inicial (semestre 1), sin contaminar inf
+    expect(useApp.getState().st.semestreActual).toBe(1);
+
+    // Modificar estado en inf-nueva
+    useApp.getState().mutar("Semestre en nueva", ({ st }) => { st.semestreActual = 2; });
+    expect(localStorage.getItem("notas.v1.estado.inf")).toContain('"semestreActual":4');
+    expect(localStorage.getItem("notas.v1.estado.inf-nueva")).toContain('"semestreActual":2');
+
+    // leerTodosLosEstados incluye ambas mallas
+    const todos = leerTodosLosEstados();
+    expect(todos.inf.semestreActual).toBe(4);
+    expect(todos["inf-nueva"].semestreActual).toBe(2);
+
+    // Volver a inf restaura su progreso intacto
+    const okInf = await useApp.getState().cambiarMalla("inf");
+    expect(okInf).toBe(true);
+    expect(useApp.getState().mallaId).toBe("inf");
+    expect(useApp.getState().st.semestreActual).toBe(4);
+  });
+
+  it("recuerda la malla elegida al reiniciar la app", async () => {
+    const fetchMock = mockFetchMallas();
+    vi.stubGlobal("fetch", fetchMock);
+    localStorage.setItem(CLAVE_MALLA, "inf-nueva");
+    localStorage.setItem("notas.v1.estado.inf-nueva", JSON.stringify({ ...estadoInicial(), semestreActual: 5 }));
+
+    await useApp.getState().iniciar();
+    expect(useApp.getState().mallaId).toBe("inf-nueva");
+    expect(useApp.getState().st.semestreActual).toBe(5);
+    expect(fetchMock).toHaveBeenCalledWith("carreras/inf-nueva.json");
+  });
+
+  it("no corrompe la malla activa si falla la carga de la otra malla", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "carreras/inf.json") return { ok: true, json: async () => malla };
+      return { ok: false, json: async () => ({}) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await useApp.getState().iniciar();
+    useApp.getState().mutar("Semestre", ({ st }) => { st.semestreActual = 6; });
+
+    const ok = await useApp.getState().cambiarMalla("inf-nueva");
+    expect(ok).toBe(false);
+    expect(useApp.getState().mallaId).toBe("inf");
+    expect(useApp.getState().st.semestreActual).toBe(6);
+    expect(useApp.getState().cambiandoMalla).toBe(false);
+    expect(localStorage.getItem(CLAVE_MALLA)).toBeNull();
+  });
+
+  it("borrarEstadosLocales limpia ambas mallas y la preferencia de malla", async () => {
+    const fetchMock = mockFetchMallas();
+    vi.stubGlobal("fetch", fetchMock);
+    await useApp.getState().iniciar();
+    useApp.getState().mutar("Inf", ({ st }) => { st.semestreActual = 3; });
+    await useApp.getState().cambiarMalla("inf-nueva");
+    useApp.getState().mutar("Nueva", ({ st }) => { st.semestreActual = 2; });
+
+    borrarEstadosLocales();
+    expect(localStorage.getItem(CLAVE_MALLA)).toBeNull();
+    expect(localStorage.getItem("notas.v1.estado.inf")).toBeNull();
+    expect(localStorage.getItem("notas.v1.estado.inf-nueva")).toBeNull();
   });
 });

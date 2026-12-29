@@ -1,0 +1,244 @@
+import {
+  CalendarPlus,
+  Check,
+  Copy,
+  NotebookPen,
+  Printer,
+  Star,
+  Trash2,
+} from "lucide-react";
+import { useState } from "react";
+import {
+  descargarHorarioICS,
+  imprimirHorario,
+  textoPaquetesParaCopiar,
+} from "../../core/horarios/exportar";
+import { alternativasDeSeccion } from "../../core/horarios/motor";
+import type {
+  HorarioFavorito,
+  HorarioGenerado,
+  SeccionOferta,
+} from "../../core/horarios/types";
+import { toast } from "../../store/ui";
+import { Boton, Insignia, cx } from "../../ui/primitives";
+import { colorDeRamo, resumenBloques } from "./colores";
+
+interface Props {
+  secciones: SeccionOferta[];
+  codigosOrden: string[];
+  periodo: string;
+  carrera: string;
+  /** Solo en modo automático: permite cambiar la sección de un ramo sin mover el resto. */
+  horariosAuto?: HorarioGenerado[];
+  indiceAuto?: number;
+  onCambiarIndiceAuto?: (idx: number) => void;
+  favoritos: HorarioFavorito[];
+  esFavoritoActual: boolean;
+  onToggleFavorito: () => void;
+  onCargarFavorito: (fav: HorarioFavorito) => void;
+  onEliminarFavorito: (id: string) => void;
+  onLlevarANotas: () => void;
+}
+
+export function PanelResumen({
+  secciones,
+  codigosOrden,
+  periodo,
+  carrera,
+  horariosAuto,
+  indiceAuto = 0,
+  onCambiarIndiceAuto,
+  favoritos,
+  esFavoritoActual,
+  onToggleFavorito,
+  onCargarFavorito,
+  onEliminarFavorito,
+  onLlevarANotas,
+}: Props) {
+  const [copiado, setCopiado] = useState(false);
+
+  const copiarPaquetes = async () => {
+    const txt = textoPaquetesParaCopiar(secciones, periodo);
+    try {
+      await navigator.clipboard.writeText(txt);
+      setCopiado(true);
+      toast("Paquetes copiados al portapapeles");
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      toast("No se pudo copiar automáticamente", "error");
+    }
+  };
+
+  const totalCr = secciones.reduce((s, x) => s + x.creditos, 0);
+
+  return (
+    <div className="space-y-4">
+      {/* ── Acciones del horario activo ── */}
+      {secciones.length > 0 && (
+        <section className="card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-bold text-fg">
+                Paquetes para toma de ramos
+              </h2>
+              <p className="text-[12.5px] text-fg-2 tabular">
+                {secciones.length} {secciones.length === 1 ? "asignatura" : "asignaturas"} ·{" "}
+                <strong>{totalCr} créditos</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Boton
+                variante="primario"
+                tamano="sm"
+                icono={<NotebookPen className="size-4" />}
+                onClick={onLlevarANotas}
+              >
+                Llevar a Notas
+              </Boton>
+              <Boton
+                variante="secundario"
+                tamano="sm"
+                icono={copiado ? <Check className="size-4 text-ok" /> : <Copy className="size-4" />}
+                onClick={copiarPaquetes}
+              >
+                {copiado ? "Copiado" : "Copiar paquetes"}
+              </Boton>
+              <Boton
+                variante={esFavoritoActual ? "suave" : "secundario"}
+                tamano="sm"
+                icono={<Star className={cx("size-4", esFavoritoActual && "fill-current")} />}
+                onClick={onToggleFavorito}
+              >
+                {esFavoritoActual ? "Guardado" : "Favorito"}
+              </Boton>
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                icono={<Printer className="size-4" />}
+                onClick={() => imprimirHorario(secciones, periodo, carrera)}
+              >
+                PDF
+              </Boton>
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                icono={<CalendarPlus className="size-4" />}
+                onClick={() => {
+                  descargarHorarioICS(secciones, periodo);
+                  toast("Calendario .ics descargado");
+                }}
+              >
+                .ics
+              </Boton>
+            </div>
+          </div>
+
+          {/* Lista de paquetes seleccionados */}
+          <div className="mt-4 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+            {secciones.map((sec, idxRamo) => {
+              const color = colorDeRamo(codigosOrden, sec.codigo);
+              const alts =
+                horariosAuto && onCambiarIndiceAuto
+                  ? alternativasDeSeccion(horariosAuto, indiceAuto, idxRamo)
+                  : [];
+
+              return (
+                <div
+                  key={sec.paquete}
+                  className="flex flex-col gap-2 bg-surface px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className="mt-1.5 size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[12.5px] font-extrabold text-fg">
+                          {sec.codigo}
+                        </span>
+                        <span className="text-[13px] font-bold text-fg">{sec.nombre}</span>
+                        <Insignia tono="neutro">{sec.creditos} cr</Insignia>
+                        {sec.bLearning && <Insignia tono="info">B-Learning</Insignia>}
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-fg-2">
+                        {sec.profesor || "Docente por definir"} ·{" "}
+                        <span className="font-mono text-[11px] text-fg-3">
+                          {resumenBloques(sec.bloques)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pl-5 sm:pl-0">
+                    {alts.length > 1 && onCambiarIndiceAuto ? (
+                      <select
+                        aria-label={`Cambiar sección de ${sec.nombre}`}
+                        value={indiceAuto}
+                        onChange={(e) => onCambiarIndiceAuto(Number(e.target.value))}
+                        className="rounded-xl border border-line-strong bg-surface-2 px-2.5 py-1 text-[12px] font-bold text-fg"
+                      >
+                        {alts.map((a) => (
+                          <option key={a.seccion.paquete} value={a.indiceHorario}>
+                            {a.seccion.seccion} · {a.seccion.paquete} ({a.seccion.vacantes} vac.)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="rounded-xl bg-surface-2 px-2.5 py-1 font-mono text-[12px] font-bold text-fg">
+                        {sec.paquete}
+                      </span>
+                    )}
+                    <Insignia tono={sec.vacantes > 0 ? "ok" : "neutro"}>
+                      {sec.vacantes} vac.
+                    </Insignia>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ── Favoritos guardados ── */}
+      {favoritos.length > 0 && (
+        <section className="card p-4 sm:p-5">
+          <h3 className="flex items-center gap-2 text-[14px] font-bold text-fg">
+            <Star className="size-4 text-accent" />
+            Horarios favoritos ({favoritos.length})
+          </h3>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {favoritos.map((fav) => (
+              <div
+                key={fav.id}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/50 px-3 py-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onCargarFavorito(fav)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="truncate text-[13px] font-bold text-fg hover:text-accent">
+                    {fav.nombre}
+                  </p>
+                  <p className="truncate font-mono text-[11px] text-fg-3">
+                    {fav.paquetes.length} ramos · {fav.fecha}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEliminarFavorito(fav.id)}
+                  aria-label={`Eliminar favorito ${fav.nombre}`}
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,8 +1,9 @@
-import { CheckCircle2, DatabaseBackup, Download, IdCard, Laptop, Moon, Palette, RefreshCw, Share, SquarePlus, Sun } from "lucide-react";
+import { Check, CheckCircle2, DatabaseBackup, Download, IdCard, Laptop, Layers, Moon, Palette, RefreshCw, Share, SquarePlus, Sun } from "lucide-react";
 import { useState } from "react";
+import { MALLAS_DISPONIBLES, opcionMalla, useApp } from "../store/app";
 import { INICIOS_AL_ABRIR, toast, useUI, type InicioAlAbrir, type Tema } from "../store/ui";
 import { buscarActualizacion, formaInstalar, instalar, usePWA } from "../pwa";
-import { Boton, Interruptor, PanelPestana, Pestanas, Tarjeta, cx } from "../ui/primitives";
+import { Boton, Insignia, Interruptor, PanelPestana, Pestanas, Tarjeta, cx } from "../ui/primitives";
 import { DatosDelDispositivo } from "./Cuenta";
 import { TusDatos } from "./malla/TusDatos";
 
@@ -143,6 +144,82 @@ function Apariencia() {
   );
 }
 
+function SelectorMallaCard() {
+  const mallaId = useApp((s) => s.mallaId);
+  const malla = useApp((s) => s.malla);
+  const cambiando = useApp((s) => s.cambiandoMalla);
+  const cambiarMalla = useApp((s) => s.cambiarMalla);
+  const actual = opcionMalla(mallaId);
+  const totalCreditos = malla ? malla.ramos.reduce((s, r) => s + r.creditos, 0) : 0;
+
+  return (
+    <Tarjeta>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-2xl bg-ok-soft text-ok">
+            <Layers className="size-4.5" />
+          </span>
+          <div>
+            <h2 className="text-[15px] font-bold">Malla curricular activa</h2>
+            <p className="mt-0.5 text-[13px] text-fg-2">
+              Elige qué malla oficial de la EIT UDP quieres usar. Cada malla guarda su propio avance y notas por separado.
+            </p>
+          </div>
+        </div>
+        <Insignia tono="ok" icono={<CheckCircle2 className="size-3.5" />}>
+          Activa: {actual.nombre}
+        </Insignia>
+      </div>
+
+      {malla && (
+        <p className="mt-3 rounded-2xl bg-surface-2 px-3.5 py-2 text-[12.5px] font-medium text-fg-2">
+          {malla.carrera} · {malla.semestresObjetivo} semestres · {malla.ramos.length} ramos · {totalCreditos} créditos totales · máx. {malla.maxCreditosSemestre} cr/semestre
+        </p>
+      )}
+
+      <div role="group" aria-label="Seleccionar malla curricular" className="mt-3 grid gap-2.5 sm:grid-cols-2">
+        {MALLAS_DISPONIBLES.map((op) => {
+          const activa = op.id === mallaId;
+          return (
+            <button
+              key={op.id}
+              type="button"
+              disabled={cambiando}
+              aria-pressed={activa}
+              onClick={async () => {
+                if (activa) return;
+                const ok = await cambiarMalla(op.id);
+                if (ok) toast(`Malla activa cambiada a ${op.nombre}`);
+                else toast(`No se pudo cargar ${op.nombre}. Inténtalo de nuevo.`, "error");
+              }}
+              className={cx(
+                "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors disabled:opacity-60",
+                activa
+                  ? "border-ok/40 bg-ok-soft text-fg"
+                  : "border-line bg-surface-2 text-fg hover:bg-surface-3",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cx(
+                  "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                  activa ? "border-ok bg-ok text-white dark:text-bg" : "border-line-strong bg-surface",
+                )}
+              >
+                {activa && <Check className="size-3" />}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[14px] font-bold">{op.nombre}</span>
+                <span className="mt-0.5 block text-[12px] text-fg-2">{op.descripcion}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Tarjeta>
+  );
+}
+
 export function Configuracion() {
   const [pestana, setPestanaEstado] = useState<Pestana>(recordada);
   const setPestana = (p: Pestana) => {
@@ -164,7 +241,10 @@ export function Configuracion() {
       />
       <PanelPestana base="configuracion" valor={pestana} className="max-w-3xl">
         {pestana === "datos" ? (
-          <TusDatos fijo />
+          <div className="space-y-4">
+            <SelectorMallaCard />
+            <TusDatos fijo />
+          </div>
         ) : pestana === "respaldo" ? (
           <Tarjeta>
             <p className="mb-4 text-[13.5px] text-fg-2">Tus datos viven en este navegador. Respáldalos para no perderlos o para llevarlos a otro dispositivo. La sincronización con tu cuenta está en Mi cuenta.</p>

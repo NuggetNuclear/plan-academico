@@ -4,13 +4,39 @@ import { aprobadosSet, idsReprobandoCurso, ramosSemestreActual, reprobacionesPor
 import { construirCurriculum, type Curriculum } from "../core/curriculum";
 import type { Plan } from "../core/planner";
 import { estadoInicial, normalizarEstado, type PlannerState } from "../core/state";
-import type { MallaDef } from "../core/types";
+import type { MallaDef, MallaId, MallaOpcion } from "../core/types";
 import { sincronizar } from "./mutaciones";
 import { escribirLocal, leerLocal, useUI } from "./ui";
 
-/** La app es solo para Ingeniería Civil en Informática y Telecomunicaciones (UDP). */
-export const CARRERA_ID = "inf";
-const ARCHIVO_MALLA = "carreras/inf.json";
+/** Malla por defecto (Malla 2020 de Ingeniería Civil en Informática y Telecomunicaciones UDP). */
+export const CARRERA_ID: MallaId = "inf";
+export const CLAVE_MALLA = "notas.v1.malla";
+
+export const MALLAS_DISPONIBLES: readonly MallaOpcion[] = [
+  {
+    id: "inf",
+    archivo: "carreras/inf.json",
+    nombre: "Malla 2020",
+    nombreCorto: "Malla 2020",
+    descripcion: "Plan antiguo · Ingeniería Civil en Informática y Telecomunicaciones UDP",
+  },
+  {
+    id: "inf-nueva",
+    archivo: "carreras/inf-nueva.json",
+    nombre: "Malla 2026",
+    nombreCorto: "Malla 2026",
+    descripcion: "Plan actualizado (Admisión 2026) · Ingeniería Civil en Informática y Telecomunicaciones UDP",
+  },
+];
+
+export function esMallaIdValida(id: string | null | undefined): id is MallaId {
+  return MALLAS_DISPONIBLES.some((m) => m.id === id);
+}
+
+export function opcionMalla(id: MallaId): MallaOpcion {
+  return MALLAS_DISPONIBLES.find((m) => m.id === id) ?? MALLAS_DISPONIBLES[0];
+}
+
 const claveEstado = (carrera: string) => `notas.v1.estado.${carrera}`;
 /** Claves de versiones con varias carreras: se limpian al borrar los datos. */
 const CLAVES_ANTIGUAS = ["notas.v1.carrera", claveEstado("ds")];
@@ -18,8 +44,13 @@ const MAX_DESHACER = 40;
 let idCambio = 0;
 let inicioEnCurso: Promise<void> | null = null;
 
-function leerEstadoGuardado(): PlannerState | null {
-  const raw = leerLocal(claveEstado(CARRERA_ID));
+function leerMallaGuardada(): MallaId {
+  const raw = leerLocal(CLAVE_MALLA);
+  return esMallaIdValida(raw) ? raw : CARRERA_ID;
+}
+
+function leerEstadoGuardado(id: MallaId): PlannerState | null {
+  const raw = leerLocal(claveEstado(id));
   if (!raw) return null;
   try {
     return normalizarEstado(JSON.parse(raw));
@@ -28,27 +59,35 @@ function leerEstadoGuardado(): PlannerState | null {
   }
 }
 
-/** Progreso guardado en este navegador, con el formato de respaldos y sincronización ({ inf: estado }). */
+/** Progreso guardado en este navegador, con el formato de respaldos y sincronización ({ inf: estado, ... }). */
 export function leerTodosLosEstados(): Record<string, PlannerState> {
   const actual = useApp.getState();
-  // La memoria puede estar más al día que localStorage (cuota llena o modo privado).
-  if (actual.carga === "listo") return { [CARRERA_ID]: actual.st };
-  const st = leerEstadoGuardado();
-  return st ? { [CARRERA_ID]: st } : {};
+  const res: Record<string, PlannerState> = {};
+  for (const op of MALLAS_DISPONIBLES) {
+    if (actual.carga === "listo" && actual.mallaId === op.id) {
+      // La memoria puede estar más al día que localStorage (cuota llena o modo privado).
+      res[op.id] = actual.st;
+    } else {
+      const st = leerEstadoGuardado(op.id);
+      if (st) res[op.id] = st;
+    }
+  }
+  return res;
 }
 
-function guardarEstadoLocal(st: PlannerState) {
-  escribirLocal(claveEstado(CARRERA_ID), JSON.stringify(st));
+function guardarEstadoLocal(id: MallaId, st: PlannerState) {
+  escribirLocal(claveEstado(id), JSON.stringify(st));
   window.dispatchEvent(new CustomEvent("notas:guardado"));
 }
 
 export function borrarEstadosLocales() {
-  [claveEstado(CARRERA_ID), ...CLAVES_ANTIGUAS].forEach((k) => escribirLocal(k, null));
+  [...MALLAS_DISPONIBLES.map((m) => claveEstado(m.id)), CLAVE_MALLA, ...CLAVES_ANTIGUAS].forEach((k) => escribirLocal(k, null));
 }
 
-async function cargarMalla(): Promise<MallaDef> {
-  const res = await fetch(ARCHIVO_MALLA);
-  if (!res.ok) throw new Error(`No se pudo cargar la malla (${ARCHIVO_MALLA}).`);
+async function cargarMalla(id: MallaId): Promise<MallaDef> {
+  const archivo = opcionMalla(id).archivo;
+  const res = await fetch(archivo);
+  if (!res.ok) throw new Error(`No se pudo cargar la malla (${archivo}).`);
   return (await res.json()) as MallaDef;
 }
 
@@ -60,6 +99,8 @@ interface PlanesEditados {
 interface AppStore {
   carga: "cargando" | "listo" | "error";
   error: string | null;
+  mallaId: MallaId;
+  cambiandoMalla: boolean;
   malla: MallaDef | null;
   cur: Curriculum | null;
   st: PlannerState;
@@ -67,11 +108,13 @@ interface AppStore {
   planesEditados: PlanesEditados | null;
 
   iniciar: () => Promise<void>;
+  /** Cambia la malla activa (conservando el progreso independiente de cada malla). */
+  cambiarMalla: (id: MallaId) => Promise<boolean>;
   /** Aplica un cambio sobre una copia del estado, lo sincroniza y lo guarda. */
   mutar: (etiqueta: string | null, fn: (ctx: Ctx) => void) => void;
   /** Con `id`, solo deshace si ese cambio sigue siendo el último. */
   deshacer: (id?: number) => string | null;
-  /** Reemplaza el progreso por el de un respaldo o de la nube ({ inf: estado }). */
+  /** Reemplaza el progreso por el de un respaldo o de la nube ({ inf: estado, ... }). */
   reemplazarTodo: (estados: Record<string, PlannerState>) => void;
   setPlanesEditados: (p: PlanesEditados | null) => void;
 }
@@ -79,6 +122,8 @@ interface AppStore {
 export const useApp = create<AppStore>((set, get) => ({
   carga: "cargando",
   error: null,
+  mallaId: leerMallaGuardada(),
+  cambiandoMalla: false,
   malla: null,
   cur: null,
   st: estadoInicial(),
@@ -89,15 +134,35 @@ export const useApp = create<AppStore>((set, get) => ({
     if (get().carga === "listo") return Promise.resolve();
     return inicioEnCurso ??= (async () => {
       try {
-        const malla = await cargarMalla();
-        const st = leerEstadoGuardado() ?? estadoInicial();
+        const id = leerMallaGuardada();
+        const malla = await cargarMalla(id);
+        const st = leerEstadoGuardado(id) ?? estadoInicial();
         const cur = construirCurriculum(malla);
         sincronizar({ cur, st });
-        set({ malla, cur, st, carga: "listo", error: null, pilaDeshacer: [], planesEditados: null });
+        set({ mallaId: id, malla, cur, st, carga: "listo", error: null, cambiandoMalla: false, pilaDeshacer: [], planesEditados: null });
       } catch (e) {
-        set({ carga: "error", error: e instanceof Error ? e.message : String(e) });
+        set({ carga: "error", error: e instanceof Error ? e.message : String(e), cambiandoMalla: false });
       }
     })().finally(() => { inicioEnCurso = null; });
+  },
+
+  async cambiarMalla(id) {
+    if (!esMallaIdValida(id)) return false;
+    const s = get();
+    if (s.mallaId === id && s.carga === "listo") return true;
+    set({ cambiandoMalla: true });
+    try {
+      const malla = await cargarMalla(id);
+      const st = leerEstadoGuardado(id) ?? estadoInicial();
+      const cur = construirCurriculum(malla);
+      sincronizar({ cur, st });
+      escribirLocal(CLAVE_MALLA, id);
+      set({ mallaId: id, malla, cur, st, carga: "listo", error: null, cambiandoMalla: false, pilaDeshacer: [], planesEditados: null });
+      return true;
+    } catch {
+      set({ cambiandoMalla: false });
+      return false;
+    }
   },
 
   mutar(etiqueta, fn) {
@@ -119,7 +184,7 @@ export const useApp = create<AppStore>((set, get) => ({
       st: borrador,
       pilaDeshacer: etiqueta ? [...s.pilaDeshacer.slice(-(MAX_DESHACER - 1)), { st: s.st, etiqueta, id: ++idCambio }] : s.pilaDeshacer,
     });
-    guardarEstadoLocal(borrador);
+    guardarEstadoLocal(s.mallaId, borrador);
   },
 
   deshacer(id) {
@@ -127,17 +192,22 @@ export const useApp = create<AppStore>((set, get) => ({
     const ultimo = s.pilaDeshacer.at(-1);
     if (!ultimo || (id !== undefined && ultimo.id !== id)) return null;
     set({ st: ultimo.st, pilaDeshacer: s.pilaDeshacer.slice(0, -1) });
-    guardarEstadoLocal(ultimo.st);
+    guardarEstadoLocal(s.mallaId, ultimo.st);
     return ultimo.etiqueta;
   },
 
   reemplazarTodo(estados) {
-    const { cur } = get();
-    const st = structuredClone(estados[CARRERA_ID] ?? estadoInicial());
+    const { cur, mallaId } = get();
+    for (const op of MALLAS_DISPONIBLES) {
+      if (op.id !== mallaId && estados[op.id]) {
+        escribirLocal(claveEstado(op.id), JSON.stringify(normalizarEstado(estados[op.id])));
+      }
+    }
+    const st = structuredClone(estados[mallaId] ?? estadoInicial());
     if (cur) sincronizar({ cur, st });
     CLAVES_ANTIGUAS.forEach((k) => escribirLocal(k, null));
     set({ st, pilaDeshacer: [], planesEditados: null });
-    guardarEstadoLocal(st);
+    guardarEstadoLocal(mallaId, st);
   },
 
   setPlanesEditados(p) {
@@ -156,6 +226,7 @@ export function useCtx(): Ctx {
 export function firmaPlanificacion(ctx: Ctx): string {
   const { st } = ctx;
   return JSON.stringify([
+    ctx.cur.malla.id,
     [...aprobadosSet(ctx)].sort(),
     [...st.cursando].sort(),
     [...idsReprobandoCurso(ctx)].sort(),

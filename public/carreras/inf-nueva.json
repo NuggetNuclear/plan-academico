@@ -1,0 +1,104 @@
+{
+  "id": "inf-nueva",
+  "carrera": "Ingeniería Civil en Informática y Telecomunicaciones (Malla 2026)",
+  "universidad": "Universidad Diego Portales",
+  "siglaUniversidad": "UDP",
+  "periodoVerano": "Semestre de verano",
+  "maxCreditosSemestre": 36,
+  "semestresObjetivo": 11,
+  "nivelesIngles": [
+    "CIG-1012",
+    "CIG-1013",
+    "CIG-1014"
+  ],
+  "tipos": {
+    "PC": "Ciencias básicas e ingeniería",
+    "FI": "Especialidad: Informática",
+    "TIC": "Especialidad: Telecomunicaciones",
+    "AN": "Proyectos de integración y gestión",
+    "TIN": "Inglés general",
+    "CFG": "Formación general",
+    "ELEC": "Pasantías laborales y titulación"
+  },
+  "areas": {
+    "MAT": "Matemáticas",
+    "CIE": "Ciencias básicas",
+    "PRG": "Programación y algoritmos",
+    "SWD": "Software, datos e IA",
+    "SYR": "Sistemas y redes",
+    "TEL": "Telecomunicaciones",
+    "GES": "Gestión y proyectos",
+    "COM": "Comunicación y formación general",
+    "ELE": "Electivos"
+  },
+  "ramos": [
+    {"id": "CBM-1100", "equivalentes": ["CBM1000"], "nombre": "Introducción al Álgebra", "creditos": 7, "semestre": 1, "req": [], "tipo": "PC", "area": "MAT"},
+    {"id": "CBM-1101", "equivalentes": ["CBM1001"], "nombre": "Introducción al Cálculo", "creditos": 7, "semestre": 1, "req": [], "tipo": "PC", "area": "MAT"},
+    {"id": "CBQ-1100", "equivalentes": ["CBQ1000"], "nombre": "Química", "creditos": 5, "semestre": 1, "req": [], "tipo": "PC", "area": "CIE"},
+    {"id": "CIT-1100", "equivalentes": ["CIT1000"], "nombre": "Programación", "creditos": 5, "semestre": 1, "req": [], "tipo": "PC", "area": "PRG"},
+    {"id": "FIC-1100", "equivalentes": ["FIC1000"], "nombre": "Introducción a la Ingeniería", "creditos": 6, "semestre": 1, "req": [], "tipo": "PC", "area": "COM"},
+
+    {"id": "CBM-1102", "equivalentes": ["CBM1002"], "nombre": "Álgebra Lineal", "creditos": 7, "semestre": 2, "req": ["CBM-1100"], "tipo": "PC", "area": "MAT"},
+    {"id": "CBM-1103", "equivalentes": ["CBM1003"], "nombre": "Cálculo Diferencial e Integral", "creditos": 7, "semestre": 2, "req": ["CBM-1101"], "tipo": "PC", "area": "MAT"},
+    {"id": "CBF-1100", "equivalentes": ["CBF1000"], "nombre": "Mecánica", "creditos": 6, "semestre": 2, "req": ["CBM-1101"], "tipo": "PC", "area": "CIE"},
+    {"id": "CIT-1110", "equivalentes": ["CIT1010"], "nombre": "Programación Avanzada", "creditos": 5, "semestre": 2, "req": ["CIT-1100"], "tipo": "PC", "area": "PRG"},
+    {"id": "CFG-1", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 2, "req": [], "tipo": "CFG", "area": "COM"},
+
+    {"id": "CBM-1105", "equivalentes": ["CBM1005"], "nombre": "Ecuaciones Diferenciales", "creditos": 6, "semestre": 3, "req": ["CBM-1102", "CBM-1103"], "tipo": "PC", "area": "MAT"},
+    {"id": "CBM-1106", "equivalentes": ["CBM1006"], "nombre": "Cálculo en Varias Variables", "creditos": 6, "semestre": 3, "req": ["CBM-1103"], "tipo": "PC", "area": "MAT"},
+    {"id": "CBF-1101", "equivalentes": ["CBF1001"], "nombre": "Calor y Ondas", "creditos": 6, "semestre": 3, "req": ["CBM-1103", "CBF-1100"], "tipo": "PC", "area": "CIE"},
+    {"id": "CIT-2306", "equivalentes": ["CIT2006"], "nombre": "Estructuras de Datos y Algoritmos", "creditos": 6, "semestre": 3, "req": ["CIT-1110"], "tipo": "FI", "area": "PRG"},
+    {"id": "CIT-2414", "equivalentes": ["CIT2114"], "nombre": "Redes de Datos", "creditos": 6, "semestre": 3, "req": ["CIT-1110"], "tipo": "TIC", "area": "SYR"},
+
+    {"id": "CIT-2504", "equivalentes": ["CIT2204"], "nombre": "Probabilidades y Estadísticas", "creditos": 5, "semestre": 4, "req": ["CBM-1103"], "tipo": "PC", "area": "MAT"},
+    {"id": "CIT-2407", "equivalentes": ["CIT2107"], "nombre": "Electrónica y Electrotecnia", "creditos": 5, "semestre": 4, "req": ["CBM-1105", "CBF-1101"], "tipo": "TIC", "area": "TEL"},
+    {"id": "CBF-1102", "equivalentes": ["CBF1002"], "nombre": "Electromagnetismo y Física Moderna", "creditos": 5, "semestre": 4, "req": ["CBM-1105", "CBM-1106"], "tipo": "PC", "area": "CIE"},
+    {"id": "CIT-2307", "equivalentes": ["CIT2007"], "nombre": "Bases de Datos", "creditos": 5, "semestre": 4, "req": ["CIT-2306"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIT-2308", "equivalentes": ["CIT2008"], "nombre": "Desarrollo Web y Móvil", "creditos": 5, "semestre": 4, "req": ["CIT-1110"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIG-1012", "equivalentes": ["CIG1002"], "nombre": "Inglés General I", "creditos": 5, "semestre": 4, "req": [], "tipo": "TIN", "area": "COM"},
+
+    {"id": "CIT-1410", "equivalentes": ["CII2750"], "nombre": "Optimización", "creditos": 5, "semestre": 5, "req": ["CBM-1102", "CBM-1106"], "tipo": "PC", "area": "MAT"},
+    {"id": "CIT-2408", "equivalentes": ["CIT2108"], "nombre": "Taller de Redes y Servicios", "creditos": 5, "semestre": 5, "req": ["CIT-2414", "CIT-2504"], "tipo": "TIC", "area": "SYR"},
+    {"id": "CIT-2505", "equivalentes": ["CIT2205"], "nombre": "Proyectos en TICs I", "creditos": 5, "semestre": 5, "req": ["CIT-2414", "CIT-2308", "CIT-2407"], "tipo": "AN", "area": "GES"},
+    {"id": "CIT-2309", "equivalentes": ["CIT2009"], "nombre": "Big Data", "creditos": 5, "semestre": 5, "req": ["CIT-2307"], "tipo": "FI", "area": "SWD"},
+    {"id": "CFG-2", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 5, "req": [], "tipo": "CFG", "area": "COM"},
+    {"id": "CIG-1013", "equivalentes": ["CIG1003"], "nombre": "Inglés General II", "creditos": 5, "semestre": 5, "req": ["CIG-1012"], "tipo": "TIN", "area": "COM"},
+    {"id": "CIT-4300", "equivalentes": ["CIT4000"], "nombre": "Pasantía Laboral I", "creditos": 7, "semestre": 5, "req": [], "tipo": "ELEC", "reglaPractica": {"hastaSemestre": 4, "maxDeuda": 1, "sinDeuda": ["CBQ-1100"]}, "aviso": "Requisitos oficiales: CBQ-1100 Química y 120 créditos aprobados (semestres 1 a 4 completos). Exigencia mínima de 200 horas cronológicas en verano entre S4 y S5."},
+
+    {"id": "CIT-2506", "equivalentes": ["CIT2206"], "nombre": "Gestión Organizacional", "creditos": 5, "semestre": 6, "req": ["CIT-4300"], "tipo": "PC", "area": "GES"},
+    {"id": "CIT-2409", "equivalentes": ["CIT2109"], "nombre": "Arquitectura y Organización de Computadores", "creditos": 5, "semestre": 6, "req": ["CIT-2407"], "tipo": "TIC", "area": "SYR"},
+    {"id": "CIT-2410", "equivalentes": ["CIT2110"], "nombre": "Señales y Sistemas", "creditos": 5, "semestre": 6, "req": ["CIT-2407"], "tipo": "TIC", "area": "TEL"},
+    {"id": "CIT-2310", "equivalentes": ["CIT2010"], "nombre": "Sistemas Operativos", "creditos": 5, "semestre": 6, "req": ["CIT-2306", "CIT-2408"], "tipo": "FI", "area": "SYR"},
+    {"id": "EII-1300", "equivalentes": ["CII2100"], "nombre": "Introducción a la Economía", "creditos": 7, "semestre": 6, "req": ["CBM-1100"], "tipo": "PC", "area": "GES"},
+    {"id": "CIG-1014", "nombre": "Inglés General III", "creditos": 5, "semestre": 6, "req": ["CIG-1013"], "tipo": "TIN", "area": "COM"},
+
+    {"id": "CIT-2313", "equivalentes": ["CIT2013"], "nombre": "Inteligencia Artificial", "creditos": 5, "semestre": 7, "req": ["CIT-2504", "CIT-2307", "CIT-1410"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIT-2312", "equivalentes": ["CIT2012"], "nombre": "Fundamentos de Ingeniería y Arquitectura de Software", "creditos": 5, "semestre": 7, "req": ["CIT-2307", "CIT-2505"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIT-2411", "equivalentes": ["CIT2111"], "nombre": "Comunicaciones Digitales", "creditos": 5, "semestre": 7, "req": ["CBF-1102", "CIT-2410"], "tipo": "TIC", "area": "TEL"},
+    {"id": "CIT-2311", "equivalentes": ["CIT2011"], "nombre": "Sistemas Distribuidos", "creditos": 5, "semestre": 7, "req": ["CIT-2310"], "tipo": "FI", "area": "SYR"},
+    {"id": "CFG-3", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 7, "req": [], "tipo": "CFG", "area": "COM"},
+    {"id": "CFG-4", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 7, "req": [], "tipo": "CFG", "area": "COM"},
+
+    {"id": "CIT-2314", "nombre": "Inteligencia Artificial Avanzada", "creditos": 5, "semestre": 8, "req": ["CIT-2309", "CIT-2313"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIT-2412", "equivalentes": ["CIT2112"], "nombre": "Tecnologías Inalámbricas", "creditos": 5, "semestre": 8, "req": ["CIT-2411", "CIT-2504"], "tipo": "TIC", "area": "TEL"},
+    {"id": "CIT-2413", "equivalentes": ["CIT2113"], "nombre": "Criptografía y Seguridad en Redes", "creditos": 5, "semestre": 8, "req": ["CIT-2408"], "tipo": "TIC", "area": "SYR"},
+    {"id": "CFG-5", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 8, "req": [], "tipo": "CFG", "area": "COM"},
+    {"id": "CIT-2507", "equivalentes": ["CIT2207"], "nombre": "Evaluación de Proyectos TIC", "creditos": 5, "semestre": 8, "req": ["CIT-2506", "CIT-2312"], "tipo": "AN", "area": "GES"},
+    {"id": "CFG-6", "nombre": "Curso de Formación General", "creditos": 5, "semestre": 8, "req": [], "tipo": "CFG", "area": "COM"},
+
+    {"id": "CIT-38XX", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 9, "req": [], "tipo": "TIC", "area": "ELE"},
+    {"id": "CIT-3600", "equivalentes": ["CIT3100"], "nombre": "Redes Avanzadas y Seguridad de la Información", "creditos": 6, "semestre": 9, "req": ["CIT-2311", "CIT-2413"], "tipo": "TIC", "area": "SYR"},
+    {"id": "CIT-37XX", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 9, "req": [], "tipo": "FI", "area": "ELE"},
+    {"id": "CIT-3610", "equivalentes": ["CIT3000"], "nombre": "Desarrollo Ágil y QA", "creditos": 6, "semestre": 9, "req": ["CIT-2312"], "tipo": "FI", "area": "SWD"},
+    {"id": "CIT-3620", "equivalentes": ["CIT3202"], "nombre": "Data Science", "creditos": 6, "semestre": 9, "req": ["CIT-2309", "CIT-2313"], "tipo": "AN", "area": "SWD"},
+    {"id": "CIT-4301", "equivalentes": ["CIT4001"], "nombre": "Pasantía Laboral II", "creditos": 7, "semestre": 9, "req": [], "tipo": "ELEC", "reglaPractica": {"hastaSemestre": 8, "maxDeuda": 1, "sinDeuda": ["CIT-4300"]}, "aviso": "Requisitos oficiales: CIT-4300 Pasantía Laboral I y 240 créditos aprobados (semestres 1 a 8 completos). Exigencia mínima de 200 horas cronológicas en verano entre S8 y S9."},
+
+    {"id": "CIT-38XY", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "TIC", "area": "ELE"},
+    {"id": "CIT-38XZ", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "TIC", "area": "ELE"},
+    {"id": "CIT-37XY", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "FI", "area": "ELE"},
+    {"id": "CIT-37XZ", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "FI", "area": "ELE"},
+    {"id": "CIT-3621", "equivalentes": ["CIT3203"], "nombre": "Proyectos en TICs II", "creditos": 6, "semestre": 10, "req": ["CIT-2507"], "tipo": "AN", "area": "GES"},
+
+    {"id": "CIT-4002", "equivalentes": ["CIT4011", "CIT4012", "CIT4013", "CIT4014"], "nombre": "Actividad de Titulación", "creditos": 30, "semestre": 11, "req": ["CIT-38XY", "CIT-38XZ", "CIT-37XY", "CIT-37XZ", "CIT-3621"], "tipo": "ELEC", "viasTitulacion": [{"codigo": "CIT4011", "nombre": "Examen de Título", "maxPendientes": 0, "descripcion": "Requiere 100% de la malla hasta S10 aprobada (incluyendo pasantías e inglés). Evaluación integral por áreas con tutorías y ensayos."}, {"codigo": "CIT4012", "nombre": "Memoria de Título", "maxPendientes": 1, "descripcion": "Permite inscribir con máximo 1 asignatura pendiente en paralelo. Incluye anteproyecto, avance, documento final y defensa ante comisión."}, {"codigo": "CIT4013", "nombre": "Taller Profesional", "maxPendientes": 2, "descripcion": "Permite inscribir con máximo 2 asignaturas pendientes en paralelo. Proyecto individual en empresa con carta de compromiso, supervisor y defensa."}, {"codigo": "CIT4014", "nombre": "Paper (Artículo Científico)", "maxPendientes": 0, "descripcion": "Publicación o aceptación de artículo científico supervisado por académico EIT según estándares del Comité de Titulación."}], "aviso": "Plazo máximo de 2 años tras aprobar la última asignatura lectiva. Examen de Título exige malla completa; Memoria permite hasta 1 ramo pendiente y Taller Profesional hasta 2 ramos pendientes en paralelo."}
+  ]
+}

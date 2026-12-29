@@ -1,7 +1,11 @@
 import {
   BarChart3,
+  CalendarClock,
   CalendarDays,
   CalendarRange,
+  Check,
+  CheckCircle2,
+  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   CircleHelp,
@@ -21,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
-import { useApp } from "../store/app";
+import { MALLAS_DISPONIBLES, opcionMalla, useApp } from "../store/app";
 import { useUI, toast, type Tema, type Vista } from "../store/ui";
 import { Inicio } from "../views/Inicio";
 import { estadoSync, useSync } from "../sync/useSync";
@@ -39,6 +43,7 @@ interface ItemNav {
 export const NAV: ItemNav[] = [
   { vista: "inicio", titulo: "Inicio", corto: "Inicio", icono: Home, descripcion: "Lo que viene, tu avance y tu situación académica" },
   { vista: "notas", titulo: "Notas", corto: "Notas", icono: NotebookPen, descripcion: "Registra notas y configura las evaluaciones de cada ramo" },
+  { vista: "horarios", titulo: "Horarios", corto: "Horarios", icono: CalendarClock, descripcion: "Genera horarios sin topes para tu toma de ramos UDP" },
   { vista: "agenda", titulo: "Agenda", corto: "Agenda", icono: CalendarDays, descripcion: "Tus evaluaciones por fecha y exportación al calendario" },
   { vista: "malla", titulo: "Mi malla", corto: "Malla", icono: Grid3x3, descripcion: "Marca lo que aprobaste y lo que cursas" },
   { vista: "planificacion", titulo: "Plan de carrera", corto: "Plan", icono: CalendarRange, descripcion: "El resto de tu carrera, semestre a semestre" },
@@ -50,18 +55,19 @@ export const NAV: ItemNav[] = [
 
 /** Grupos de la navegación: sirven para ubicarse, sin submenús. */
 const GRUPOS: { titulo: string; vistas: Vista[] }[] = [
-  { titulo: "Día a día", vistas: ["inicio", "notas", "agenda"] },
+  { titulo: "Día a día", vistas: ["inicio", "notas", "horarios", "agenda"] },
   { titulo: "Mi carrera", vistas: ["malla", "planificacion", "simulaciones", "estadisticas"] },
   { titulo: "Utilidades", vistas: ["configuracion", "ayuda"] },
 ];
 /** Accesos de la barra inferior del celular; el resto vive en Menú. */
-const EN_BARRA: Vista[] = ["inicio", "notas", "agenda"];
+const EN_BARRA: Vista[] = ["inicio", "notas", "horarios", "agenda"];
 const itemDe = (v: Vista) => NAV.find((n) => n.vista === v)!;
 
 const VISTAS: Record<Vista, ComponentType> = {
   inicio: Inicio,
   malla: lazy(() => import("../views/Malla").then((m) => ({ default: m.Malla }))),
   notas: lazy(() => import("../views/Notas").then((m) => ({ default: m.Notas }))),
+  horarios: lazy(() => import("../views/Horarios").then((m) => ({ default: m.Horarios }))),
   agenda: lazy(() => import("../views/Agenda").then((m) => ({ default: m.Agenda }))),
   simulaciones: lazy(() => import("../views/Simulaciones").then((m) => ({ default: m.Simulaciones }))),
   configuracion: lazy(() => import("../views/Configuracion").then((m) => ({ default: m.Configuracion }))),
@@ -267,6 +273,73 @@ function SelectorTema() {
 
 const PILDORA = "inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-[12px] font-semibold text-fg-2 shadow-soft";
 
+function SelectorMalla() {
+  const mallaId = useApp((s) => s.mallaId);
+  const malla = useApp((s) => s.malla);
+  const cambiando = useApp((s) => s.cambiandoMalla);
+  const cambiarMalla = useApp((s) => s.cambiarMalla);
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const actual = opcionMalla(mallaId);
+  const totalCreditos = malla ? malla.ramos.reduce((s, r) => s + r.creditos, 0) : 0;
+
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        disabled={cambiando}
+        onClick={() => setAbierto((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={abierto}
+        aria-label={`Malla activa: ${actual.nombre}. Cambiar malla`}
+        title="Malla activa — clic para cambiar"
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-2.5 py-1 text-[12px] font-bold text-ok shadow-soft transition-colors hover:bg-ok-soft/80 disabled:opacity-60 sm:px-3"
+      >
+        <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="max-w-[110px] truncate sm:max-w-none">{actual.nombreCorto}</span>
+        <ChevronDown aria-hidden="true" className={cx("size-3.5 shrink-0 transition-transform", abierto && "rotate-180")} />
+      </button>
+      <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={296}>
+        <div className="px-2.5 pt-2 pb-2">
+          <p className="text-[11px] font-bold tracking-wide text-ok uppercase">Malla activa</p>
+          <p className="mt-0.5 text-[13px] font-bold text-fg">{actual.nombre}</p>
+          {malla && (
+            <p className="mt-0.5 text-[11.5px] text-fg-2">
+              {malla.semestresObjetivo} semestres · {malla.ramos.length} ramos · {totalCreditos} créditos
+            </p>
+          )}
+        </div>
+        <div className="border-t border-line pt-1.5">
+          {MALLAS_DISPONIBLES.map((op) => {
+            const activa = op.id === mallaId;
+            return (
+              <OpcionMenu
+                key={op.id}
+                icono={activa ? <Check className="text-ok" /> : <span className="block size-4" aria-hidden="true" />}
+                activo={activa}
+                descripcion={op.descripcion}
+                onClick={async () => {
+                  setAbierto(false);
+                  if (activa) return;
+                  const ok = await cambiarMalla(op.id);
+                  if (ok) toast(`Malla activa cambiada a ${op.nombre}`);
+                  else toast(`No se pudo cargar ${op.nombre}. Inténtalo de nuevo.`, "error");
+                }}
+              >
+                {op.nombre}
+              </OpcionMenu>
+            );
+          })}
+        </div>
+        <p className="mt-1 border-t border-line px-2.5 pt-2 pb-1 text-[11px] text-fg-3">
+          Cada malla guarda su propio avance por separado en este navegador.
+        </p>
+      </Popover>
+    </>
+  );
+}
+
 function Encabezado() {
   const vista = useUI((s) => s.vista);
   const setPaleta = useUI((s) => s.setPaleta);
@@ -297,6 +370,7 @@ function Encabezado() {
             </span>
           </div>
         </div>
+        <SelectorMalla />
         <button
           type="button"
           onClick={() => setPaleta(true)}
@@ -334,7 +408,7 @@ function NavMovil() {
   return (
     <>
       <nav
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-4 gap-1 rounded-[1.6rem] bg-surface/90 p-1.5 shadow-pop backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-5 gap-1 rounded-[1.6rem] bg-surface/90 p-1.5 shadow-pop backdrop-blur-xl lg:hidden"
         aria-label="Navegación móvil"
       >
         {EN_BARRA.map(itemDe).map((it) => {

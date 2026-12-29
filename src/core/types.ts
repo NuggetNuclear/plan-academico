@@ -9,10 +9,19 @@ interface ReglaPractica {
   sinDeuda?: string[];
 }
 
+export interface ViaTitulacion {
+  codigo: string;
+  nombre: string;
+  /** Máximo de asignaturas de la malla (hasta S10) que se pueden deber al inscribirla. */
+  maxPendientes: number;
+  /** Resumen reglamentario para mostrar en Horarios y Ayuda. */
+  descripcion: string;
+}
+
 export interface RamoDef {
   id: string;
   sigla?: string;
-  /** Otros códigos con que los reportes de la UDP informan este mismo ramo (vías de titulación). */
+  /** Otros códigos con que los reportes o la oferta de la UDP informan este mismo ramo. */
   equivalentes?: string[];
   nombre: string;
   creditos: number;
@@ -22,7 +31,19 @@ export interface RamoDef {
   /** Área de conocimiento para medir fortalezas en Estadísticas (sin área no se cuenta). */
   area?: string;
   reglaPractica?: ReglaPractica;
+  /** Vías reglamentarias de titulación (ej. Examen, Memoria, Taller Profesional, Paper). */
+  viasTitulacion?: ViaTitulacion[];
   aviso?: string;
+}
+
+export type MallaId = "inf" | "inf-nueva";
+
+export interface MallaOpcion {
+  id: MallaId;
+  archivo: string;
+  nombre: string;
+  nombreCorto: string;
+  descripcion: string;
 }
 
 export interface MallaDef {

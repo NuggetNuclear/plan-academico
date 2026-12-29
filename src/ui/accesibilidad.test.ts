@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import mallaJSON from "../../public/carreras/inf.json";
+import ofertaJSON from "../../public/oferta/eit.json";
 import { construirCurriculum } from "../core/curriculum";
 import { auditarPlanGuardado, generarPlanes, guardarPlan, planDesdeGuardado } from "../core/planner";
 import { estadoInicial } from "../core/state";
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ofertaJSON })));
   window.scrollTo = vi.fn();
   HTMLCanvasElement.prototype.getContext = vi.fn(() => null);
   Element.prototype.scrollIntoView = vi.fn();
@@ -61,7 +63,7 @@ async function auditar() {
 }
 
 describe("accesibilidad de las vistas", () => {
-  it.each<Vista>(["inicio", "notas", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"])("%s tiene controles identificables y estructura accesible", async (vista) => {
+  it.each<Vista>(["inicio", "notas", "horarios", "agenda", "malla", "planificacion", "simulaciones", "estadisticas", "configuracion", "ayuda"])("%s tiene controles identificables y estructura accesible", async (vista) => {
     useUI.setState({ vista });
     await act(async () => root.render(createElement(Shell)));
     await auditar();
