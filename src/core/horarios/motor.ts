@@ -136,8 +136,9 @@ export function mascaraDeSeccion(
   ignorarAyudantias = false,
 ): bigint {
   let mask = 0n;
+  const esPost = Boolean(sec.esPostulacionAyudante);
   for (const ev of sec.bloques) {
-    if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
+    if (!esPost && esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
     mask |= bitDeBloque(ev.dia, ev.bloque);
   }
   return mask;
@@ -151,8 +152,9 @@ function mascaraParDeSeccion(
 ): { lo: number; hi: number; count: number } {
   let lo = 0;
   let hi = 0;
+  const esPost = Boolean(sec.esPostulacionAyudante);
   for (const ev of sec.bloques) {
-    if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
+    if (!esPost && esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignorarAyudantias)) continue;
     const d = DIA_IDX[ev.dia];
     const b = BLOQUE_IDX[ev.bloque];
     if (d < 3) lo |= 1 << (d * 9 + b);
@@ -166,6 +168,37 @@ function mascaraParDeSeccion(
     POPCOUNT_LUT[(hi >>> 9) & 0x1ff] +
     POPCOUNT_LUT[(hi >>> 18) & 0x1ff];
   return { lo, hi, count };
+}
+
+/**
+ * Proyecta un ramo aprobado para Modo Ayudante: conserva solo bloques de ayudantía
+ * (y opcionalmente laboratorio), con 0 créditos de matrícula y bandera `esPostulacionAyudante`.
+ */
+export function ramoModoAyudante(ramo: RamoOferta, incluirLaboratorios = false): RamoOferta {
+  const secciones: SeccionOferta[] = [];
+  for (const sec of ramo.secciones) {
+    const bloques = sec.bloques.filter(
+      (ev) =>
+        ev.tipo === "ayudantia" ||
+        ev.tipo === "ayudantia_opcional" ||
+        (incluirLaboratorios && ev.tipo === "laboratorio"),
+    );
+    if (!bloques.length) continue;
+    const bloquesCatedraRef = sec.bloques.filter((ev) => ev.tipo === "catedra");
+    secciones.push({
+      ...sec,
+      creditos: 0,
+      bloques,
+      esPostulacionAyudante: true,
+      ...(bloquesCatedraRef.length ? { bloquesCatedraRef } : {}),
+    });
+  }
+
+  return {
+    ...ramo,
+    creditos: 0,
+    secciones,
+  };
 }
 
 // ── Presets rápidos GOD (componibles con bloqueos manuales) ──
@@ -408,9 +441,10 @@ export function calcularMetricas(
   const ignSet = ignorarAyudantiasRamos?.length ? new Set(ignorarAyudantiasRamos) : null;
   for (const sec of secciones) {
     if (sec.vacantes <= 0) sinVac++;
-    const ignRamo = ignorarAyudantias || Boolean(ignSet?.has(sec.codigo));
+    const esPost = Boolean(sec.esPostulacionAyudante);
+    const ignRamo = !esPost && (ignorarAyudantias || Boolean(ignSet?.has(sec.codigo)));
     for (const ev of sec.bloques) {
-      if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignRamo)) continue;
+      if (!esPost && esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignRamo)) continue;
       const d = DIA_IDX[ev.dia];
       const b = BLOQUE_IDX[ev.bloque];
       if (d < 3) lo |= 1 << (d * 9 + b);
@@ -841,7 +875,7 @@ export function verificarTopeSeccion(
     const otraMask = mascaraDeSeccion(otra, ignorarAyudantiaOpcional, ignOtra);
     if ((candMask & otraMask) !== 0n) {
       for (const ev of candidata.bloques) {
-        if (esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignCand)) continue;
+        if (!candidata.esPostulacionAyudante && esEventoIgnorado(ev.tipo, ignorarAyudantiaOpcional, ignCand)) continue;
         if ((otraMask & bitDeBloque(ev.dia, ev.bloque)) !== 0n) {
           return { tope: true, con: otra, dia: ev.dia, bloque: ev.bloque };
         }

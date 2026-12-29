@@ -14,9 +14,14 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { normalizarTexto } from "../../core/format";
-import { filtrarSeccionesRamo, verificarTopeSeccion } from "../../core/horarios/motor";
+import {
+  filtrarSeccionesRamo,
+  ramoModoAyudante,
+  verificarTopeSeccion,
+} from "../../core/horarios/motor";
 import type { InfoRamoOferta } from "../../core/horarios/malla";
 import type {
+  DiaSemana,
   FiltrosGenerador,
   OfertaAcademica,
   RamoOferta,
@@ -25,7 +30,39 @@ import type {
 import { Boton, Insignia, Interruptor, cx } from "../../ui/primitives";
 import { colorDeRamo, resumenBloques } from "./colores";
 
-type FiltroCatalogo = "todos" | "disponibles" | "electivos";
+type FiltroCatalogo = "todos" | "disponibles" | "electivos" | "ayudante";
+
+const DIAS_LV: { id: DiaSemana; letra: string; nombre: string }[] = [
+  { id: "LU", letra: "L", nombre: "Lunes" },
+  { id: "MA", letra: "M", nombre: "Martes" },
+  { id: "MI", letra: "M", nombre: "Miércoles" },
+  { id: "JU", letra: "J", nombre: "Jueves" },
+  { id: "VI", letra: "V", nombre: "Viernes" },
+];
+
+function PuntosDiasLV({ dias }: { dias: Set<DiaSemana> }) {
+  const activos = DIAS_LV.filter((d) => dias.has(d.id)).map((d) => d.nombre);
+  const etiqueta = activos.length ? `Días L–V: ${activos.join(", ")}` : "Sin bloques L–V";
+  return (
+    <span
+      title={etiqueta}
+      aria-label={etiqueta}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2/80 px-1.5 py-0.5"
+    >
+      {DIAS_LV.map((d) => {
+        const tiene = dias.has(d.id);
+        return (
+          <span key={d.id} aria-hidden="true" className="flex flex-col items-center gap-[2px]">
+            <span className={cx("size-1.5 rounded-full", tiene ? "bg-ok" : "bg-fg-3/25")} />
+            <span className={cx("text-[8px] leading-none font-bold", tiene ? "text-ok" : "text-fg-3/60")}>
+              {d.letra}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 interface Props {
   oferta: OfertaAcademica;
@@ -51,6 +88,14 @@ interface Props {
   modoCondicional: boolean;
   onToggleModoCondicional: (v: boolean) => void;
   tieneAvanceMalla: boolean;
+  /** Modo Ayudante: postular a ayudantías de ramos aprobados. */
+  modoAyudante: boolean;
+  onToggleModoAyudante: (v: boolean) => void;
+  incluirLabAyudante: boolean;
+  onToggleIncluirLabAyudante: (v: boolean) => void;
+  ayudantiasSeleccionadas: string[];
+  onToggleAyudantia: (codigo: string) => void;
+  onIrAMalla: () => void;
 }
 
 function tonoEstado(info?: InfoRamoOferta): "ok" | "acento" | "warn" | "info" | "neutro" {
@@ -85,51 +130,90 @@ export function SelectorRamos({
   modoCondicional,
   onToggleModoCondicional,
   tieneAvanceMalla,
+  modoAyudante,
+  onToggleModoAyudante,
+  incluirLabAyudante,
+  onToggleIncluirLabAyudante,
+  ayudantiasSeleccionadas,
+  onToggleAyudantia,
+  onIrAMalla,
 }: Props) {
   const [busqueda, setBusqueda] = useState("");
   const [filtroCat, setFiltroCat] = useState<FiltroCatalogo>(tieneAvanceMalla ? "disponibles" : "todos");
 
   const selSet = useMemo(() => new Set(seleccionados), [seleccionados]);
+  const ayudSet = useMemo(() => new Set(ayudantiasSeleccionadas), [ayudantiasSeleccionadas]);
+  const codigosCombinados = useMemo(
+    () => [...seleccionados, ...ayudantiasSeleccionadas.filter((c) => !selSet.has(c))],
+    [seleccionados, ayudantiasSeleccionadas, selSet],
+  );
   const ramosPorCodigo = useMemo(
     () => new Map(oferta.ramos.map((r) => [r.codigo, r])),
     [oferta],
   );
 
   const ramosSeleccionados = useMemo(
-    () => seleccionados.map((c) => ramosPorCodigo.get(c)).filter((r): r is RamoOferta => Boolean(r)),
-    [seleccionados, ramosPorCodigo],
+    () => [
+      ...seleccionados
+        .map((c) => ramosPorCodigo.get(c))
+        .filter((r): r is RamoOferta => Boolean(r))
+        .map((ramo) => ({ ramo, esAyudante: false })),
+      ...(modoAyudante
+        ? ayudantiasSeleccionadas
+            .filter((c) => !selSet.has(c))
+            .map((c) => ramosPorCodigo.get(c))
+            .filter((r): r is RamoOferta => Boolean(r))
+            .map((ramo) => ({ ramo: ramoModoAyudante(ramo, incluirLabAyudante), esAyudante: true }))
+        : []),
+    ],
+    [seleccionados, ayudantiasSeleccionadas, selSet, ramosPorCodigo, modoAyudante, incluirLabAyudante],
   );
 
-  const totalCreditos = ramosSeleccionados.reduce((s, r) => s + r.creditos, 0);
+  const totalCreditos = ramosSeleccionados.reduce((s, x) => s + (x.esAyudante ? 0 : x.ramo.creditos), 0);
   const topeActivo = modoCondicional ? maxCreditosSobrecarga : maxCreditos;
   const pctCreditos = Math.min(100, Math.round((totalCreditos / Math.max(1, topeActivo)) * 100));
   const enSobrecarga = totalCreditos > maxCreditos && totalCreditos <= maxCreditosSobrecarga;
   const excedeSobrecarga = totalCreditos > maxCreditosSobrecarga;
   const excedeCreditos = totalCreditos > maxCreditos;
 
+  const aprobadosEnOfertaCount = useMemo(
+    () => oferta.ramos.filter((r) => infoPorCodigo.get(r.codigo)?.estado === "aprobado").length,
+    [oferta.ramos, infoPorCodigo],
+  );
+
+  const filtroActivo: FiltroCatalogo = !modoAyudante && filtroCat === "ayudante"
+    ? (tieneAvanceMalla ? "disponibles" : "todos")
+    : filtroCat;
+
   const catalogoFiltrado = useMemo(() => {
     const q = normalizarTexto(busqueda.trim());
-    return oferta.ramos.filter((r) => {
-      const info = infoPorCodigo.get(r.codigo);
-      if (filtroCat === "disponibles") {
-        const permitidoPorCondicional = modoCondicional && info?.estado === "bloqueado";
-        if (
-          info &&
-          info.estado !== "disponible" &&
-          info.estado !== "electivo" &&
-          info.estado !== "cursando" &&
-          !permitidoPorCondicional
-        ) {
-          return false;
+    return oferta.ramos
+      .filter((r) => {
+        const info = infoPorCodigo.get(r.codigo);
+        if (filtroActivo === "ayudante") {
+          if (info?.estado !== "aprobado") return false;
+          const proy = ramoModoAyudante(r, incluirLabAyudante);
+          if (proy.secciones.length === 0) return false;
+        } else if (filtroActivo === "disponibles") {
+          const permitidoPorCondicional = modoCondicional && info?.estado === "bloqueado";
+          if (
+            info &&
+            info.estado !== "disponible" &&
+            info.estado !== "electivo" &&
+            info.estado !== "cursando" &&
+            !permitidoPorCondicional
+          ) {
+            return false;
+          }
+        } else if (filtroActivo === "electivos") {
+          if (!info?.esElectivo && !info?.esTitulacion) return false;
         }
-      } else if (filtroCat === "electivos") {
-        if (!info?.esElectivo && !info?.esTitulacion) return false;
-      }
-      if (!q) return true;
-      const textoProfs = r.secciones.map((s) => s.profesor).join(" ");
-      return normalizarTexto(`${r.codigo} ${r.nombre} ${textoProfs}`).includes(q);
-    });
-  }, [oferta.ramos, infoPorCodigo, filtroCat, busqueda, modoCondicional]);
+        if (!q) return true;
+        const textoProfs = r.secciones.map((s) => s.profesor).join(" ");
+        return normalizarTexto(`${r.codigo} ${r.nombre} ${textoProfs}`).includes(q);
+      })
+      .map((r) => (filtroActivo === "ayudante" ? ramoModoAyudante(r, incluirLabAyudante) : r));
+  }, [oferta.ramos, infoPorCodigo, filtroActivo, busqueda, modoCondicional, incluirLabAyudante]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -218,14 +302,43 @@ export function SelectorRamos({
           </p>
         ) : null}
 
-        {/* Toggle Permitir ramos bloqueados y sobrecarga */}
-        <div className="mt-2.5 rounded-2xl border border-line bg-surface-2/60 px-3 py-2">
+        {/* Toggle Permitir ramos bloqueados y sobrecarga + Modo Ayudante */}
+        <div className="mt-2.5 space-y-2 rounded-2xl border border-line bg-surface-2/60 px-3 py-2">
           <Interruptor
             checked={modoCondicional}
             onChange={onToggleModoCondicional}
             etiqueta="Permitir ramos bloqueados y sobrecarga"
             descripcion={`Habilita ramos con requisito pendiente (requiere solicitud) y sube el tope visual a ${maxCreditosSobrecarga} cr.`}
           />
+          <div className="border-t border-line/70 pt-2">
+            <Interruptor
+              checked={modoAyudante}
+              onChange={(v) => {
+                onToggleModoAyudante(v);
+                if (v) setFiltroCat("ayudante");
+              }}
+              etiqueta="Modo Ayudante (postular a ayudantías)"
+              descripcion="Agrega ramos aprobados mostrando sus ayudantías y si la cátedra topa con tus clases."
+            />
+            {modoAyudante && (
+              <div className="mt-2 space-y-2 border-t border-line/60 pt-2">
+                <Interruptor
+                  checked={incluirLabAyudante}
+                  onChange={onToggleIncluirLabAyudante}
+                  etiqueta="Incluir laboratorios"
+                  descripcion="Para postulaciones a ayudantía de laboratorio."
+                />
+                {aprobadosEnOfertaCount === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warn-soft px-2.5 py-2 text-[11.5px] font-semibold text-warn">
+                    <span>Marca tus ramos aprobados en Mi malla para postular como ayudante.</span>
+                    <Boton variante="secundario" tamano="sm" onClick={onIrAMalla}>
+                      Ir a Mi malla
+                    </Boton>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Lista de ramos seleccionados */}
@@ -239,8 +352,8 @@ export function SelectorRamos({
               Toca un ramo para fijar o excluir secciones.
             </p>
             <ul className="mt-2 space-y-2">
-            {ramosSeleccionados.map((ramo) => {
-              const color = colorDeRamo(seleccionados, ramo.codigo);
+            {ramosSeleccionados.map(({ ramo, esAyudante }) => {
+              const color = colorDeRamo(codigosCombinados, ramo.codigo);
               const info = infoPorCodigo.get(ramo.codigo);
               const expandido = ramoExpandido === ramo.codigo;
               const fija = filtros.seccionesFijas[ramo.codigo];
@@ -251,12 +364,13 @@ export function SelectorRamos({
               });
               const excluidosSet = new Set(filtros.paquetesExcluidos);
               const elegidaManual = seleccionManual[ramo.codigo];
-              const tieneAyudantia = ramo.secciones.some((s) =>
+              const tieneAyudantia = !esAyudante && ramo.secciones.some((s) =>
                 s.bloques.some((b) => b.tipo === "ayudantia" || b.tipo === "ayudantia_opcional"),
               );
               const ayudIgnorada =
-                Boolean(filtros.ignorarAyudantias) ||
-                Boolean(filtros.ignorarAyudantiasRamos?.includes(ramo.codigo));
+                !esAyudante &&
+                (Boolean(filtros.ignorarAyudantias) ||
+                  Boolean(filtros.ignorarAyudantiasRamos?.includes(ramo.codigo)));
 
               return (
                 <li
@@ -276,13 +390,19 @@ export function SelectorRamos({
                       onClick={() => onExpandirRamo(expandido ? null : ramo.codigo)}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[12px] font-extrabold text-fg">
                           {ramo.codigo}
                         </span>
-                        <span className="text-[11px] font-semibold text-fg-3 tabular">
-                          {ramo.creditos} cr
-                        </span>
+                        {esAyudante ? (
+                          <span className="inline-flex items-center rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent">
+                            Ayudante
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-fg-3 tabular">
+                            {ramo.creditos} cr
+                          </span>
+                        )}
                         {fija && modo === "auto" && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent">
                             <Lock className="size-2.5" /> Fija
@@ -293,7 +413,7 @@ export function SelectorRamos({
                             Sin ayud.
                           </span>
                         )}
-                        {info?.estado === "bloqueado" && (
+                        {!esAyudante && info?.estado === "bloqueado" && (
                           <span
                             title={info.detalle}
                             className="inline-flex items-center gap-0.5 rounded-full bg-warn-soft px-1.5 py-px text-[10px] font-bold text-warn"
@@ -317,7 +437,7 @@ export function SelectorRamos({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onToggleRamo(ramo.codigo)}
+                      onClick={() => (esAyudante ? onToggleAyudantia(ramo.codigo) : onToggleRamo(ramo.codigo))}
                       aria-label={`Quitar ${ramo.nombre}`}
                       className="grid size-9 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
                     >
@@ -520,6 +640,7 @@ export function SelectorRamos({
         <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Filtrar catálogo">
           {(
             [
+              ...(modoAyudante ? ([["ayudante", "Aprobados (ayudantía)"]] as const) : []),
               ["disponibles", "Puedo tomar"],
               ["electivos", "Electivos / Tit."],
               ["todos", `Todos (${oferta.ramos.length})`],
@@ -528,11 +649,11 @@ export function SelectorRamos({
             <button
               key={val}
               type="button"
-              aria-pressed={filtroCat === val}
+              aria-pressed={filtroActivo === val}
               onClick={() => setFiltroCat(val)}
               className={cx(
                 "min-h-8 rounded-full px-3 py-1 text-[12px] font-semibold transition-colors",
-                filtroCat === val
+                filtroActivo === val
                   ? "bg-accent text-accent-fg"
                   : "bg-surface-2 text-fg-2 hover:text-fg",
               )}
@@ -548,25 +669,33 @@ export function SelectorRamos({
         <ul className="mt-3 max-h-[420px] space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[460px]">
           {catalogoFiltrado.length === 0 ? (
             <li className="py-8 text-center text-[12.5px] text-fg-3">
-              No hay ramos que coincidan con tu búsqueda.
+              {filtroActivo === "ayudante"
+                ? "No hay ramos aprobados con bloques de ayudantía en esta oferta."
+                : "No hay ramos que coincidan con tu búsqueda."}
             </li>
           ) : (
             catalogoFiltrado.map((ramo) => {
-              const elegido = selSet.has(ramo.codigo);
+              const esVistaAyud = filtroActivo === "ayudante";
+              const elegido = esVistaAyud ? ayudSet.has(ramo.codigo) : selSet.has(ramo.codigo);
               const info = infoPorCodigo.get(ramo.codigo);
-              const nSec = filtrarSeccionesRamo(ramo, {
+              const secsElegibles = filtrarSeccionesRamo(ramo, {
                 ...filtros,
                 seccionesFijas: {},
                 paquetesExcluidos: [],
                 bloquesBloqueados: [],
-              }).length;
+              });
+              const nSec = secsElegibles.length;
+              const diasRamo = new Set<DiaSemana>();
+              for (const sec of secsElegibles) {
+                for (const ev of sec.bloques) diasRamo.add(ev.dia);
+              }
 
               return (
                 <li key={ramo.codigo}>
                   <button
                     type="button"
                     aria-pressed={elegido}
-                    onClick={() => onToggleRamo(ramo.codigo)}
+                    onClick={() => (esVistaAyud ? onToggleAyudantia(ramo.codigo) : onToggleRamo(ramo.codigo))}
                     title={info?.detalle}
                     className={cx(
                       "flex w-full items-start gap-2.5 rounded-2xl border px-3 py-2 text-left transition-colors",
@@ -587,25 +716,33 @@ export function SelectorRamos({
                       {elegido ? <Check className="size-3.5" /> : <Plus className="size-3.5" />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[12px] font-extrabold text-fg">
-                          {ramo.codigo}
-                        </span>
-                        <span className="text-[11px] font-semibold text-fg-3 tabular">
-                          {ramo.creditos} cr · {nSec} sec.
-                        </span>
-                        {info && (
-                          <Insignia tono={tonoEstado(info)} className="text-[10px] py-0 px-1.5">
-                            {info.estado === "bloqueado" && modoCondicional
-                              ? "Condicional · levantamiento"
-                              : info.etiqueta}
-                          </Insignia>
-                        )}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[12px] font-extrabold text-fg">
+                            {ramo.codigo}
+                          </span>
+                          <span className="text-[11px] font-semibold text-fg-3 tabular">
+                            {esVistaAyud ? `${nSec} ayud.` : `${ramo.creditos} cr · ${nSec} sec.`}
+                          </span>
+                          {info && !esVistaAyud && (
+                            <Insignia tono={tonoEstado(info)} className="text-[10px] py-0 px-1.5">
+                              {info.estado === "bloqueado" && modoCondicional
+                                ? "Condicional · levantamiento"
+                                : info.etiqueta}
+                            </Insignia>
+                          )}
+                          {esVistaAyud && (
+                            <Insignia tono="acento" className="text-[10px] py-0 px-1.5">
+                              Postular ayud.
+                            </Insignia>
+                          )}
+                        </div>
+                        <PuntosDiasLV dias={diasRamo} />
                       </div>
                       <p className="mt-0.5 text-[12.5px] leading-snug font-semibold text-fg">
                         {ramo.nombre}
                       </p>
-                      {info?.estado === "bloqueado" && info.detalle && (
+                      {!esVistaAyud && info?.estado === "bloqueado" && info.detalle && (
                         <p className="mt-0.5 line-clamp-1 text-[11px] text-warn">{info.detalle}</p>
                       )}
                     </div>

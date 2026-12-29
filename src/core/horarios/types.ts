@@ -54,6 +54,10 @@ export interface SeccionOferta {
   bloques: BloqueEvento[];
   /** true si es modalidad B-Learning. */
   bLearning?: boolean;
+  /** true si esta sección se agregó en Modo Ayudante (postulación a ayudantía de ramo aprobado). */
+  esPostulacionAyudante?: boolean;
+  /** Bloques de cátedra de referencia en Modo Ayudante (no bloquean, pero muestran si topan con tus clases). */
+  bloquesCatedraRef?: BloqueEvento[];
 }
 
 export interface RamoOferta {

@@ -169,7 +169,11 @@ export function PanelResumen({
                           {sec.codigo}
                         </span>
                         <span className="text-[13px] font-bold text-fg">{sec.nombre}</span>
-                        <Insignia tono="neutro">{sec.creditos} cr</Insignia>
+                        {sec.esPostulacionAyudante ? (
+                          <Insignia tono="acento">Postulación ayudantía</Insignia>
+                        ) : (
+                          <Insignia tono="neutro">{sec.creditos} cr</Insignia>
+                        )}
                         {sec.bLearning && <Insignia tono="info">B-Learning</Insignia>}
                         {infoPorCodigo?.get(sec.codigo)?.estado === "bloqueado" && (
                           <Insignia tono="warn">Condicional · requiere levantamiento (Dirección de Escuela)</Insignia>
@@ -181,6 +185,23 @@ export function PanelResumen({
                           {resumenBloques(sec.bloques)}
                         </span>
                       </p>
+                      {sec.esPostulacionAyudante && sec.bloquesCatedraRef && sec.bloquesCatedraRef.length > 0 && (() => {
+                        const topes: string[] = [];
+                        for (const ev of sec.bloquesCatedraRef) {
+                          const choca = secciones.find(
+                            (o) =>
+                              o.codigo !== sec.codigo &&
+                              o.bloques.some((b) => b.dia === ev.dia && b.bloque === ev.bloque),
+                          );
+                          if (choca) topes.push(`${ev.dia}-${ev.bloque} con ${choca.codigo}`);
+                        }
+                        return (
+                          <p className={cx("mt-0.5 text-[11px] font-semibold", topes.length ? "text-warn" : "text-fg-3")}>
+                            Cátedra (ref.): {resumenBloques(sec.bloquesCatedraRef)}
+                            {topes.length > 0 ? ` · topa en ${topes.join(", ")}` : " · sin tope con tus clases"}
+                          </p>
+                        );
+                      })()}
                     </div>
                   </div>
 

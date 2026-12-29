@@ -15,6 +15,7 @@ interface CeldaItem {
   sec: SeccionOferta;
   ev: BloqueEvento;
   color: string;
+  esCatedraRef?: boolean;
 }
 
 interface Props {
@@ -71,6 +72,16 @@ export function GrillaHorario({
         const arr = m.get(k) ?? [];
         arr.push({ sec, ev, color });
         m.set(k, arr);
+      }
+      if (sec.esPostulacionAyudante && sec.bloquesCatedraRef?.length) {
+        for (const ev of sec.bloquesCatedraRef) {
+          if (ev.dia === "SA") sab = true;
+          if (ev.bloque === "H" || ev.bloque === "I") tarde = true;
+          const k = claveBloque(ev.dia, ev.bloque);
+          const arr = m.get(k) ?? [];
+          arr.push({ sec, ev, color, esCatedraRef: true });
+          m.set(k, arr);
+        }
       }
     }
 
@@ -227,15 +238,24 @@ export function GrillaHorario({
                 <div className="min-w-0 flex-1">
                   {items.length > 0 ? (
                     <div className="space-y-1.5">
-                      {items.map(({ sec, ev, color }, idx) => {
-                        const tag = etiquetaTipoEvento(ev.tipo);
-                        const gris = esEventoGris(sec.codigo, ev.tipo);
+                      {items.map(({ sec, ev, color, esCatedraRef }, idx) => {
+                        const topaCatedraRef =
+                          Boolean(esCatedraRef) &&
+                          items.some((o) => !o.esCatedraRef && o.sec.codigo !== sec.codigo);
+                        const tag = esCatedraRef
+                          ? topaCatedraRef
+                            ? "Cát. (topa)"
+                            : "Cát. (ref.)"
+                          : sec.esPostulacionAyudante
+                            ? "Ayudante"
+                            : etiquetaTipoEvento(ev.tipo);
+                        const gris = Boolean(esCatedraRef) || (!sec.esPostulacionAyudante && esEventoGris(sec.codigo, ev.tipo));
                         return (
                           <button
-                            key={`${sec.paquete}-${idx}`}
+                            key={`${sec.paquete}-${esCatedraRef ? "ref" : "act"}-${idx}`}
                             type="button"
                             onClick={() => onClickRamo?.(sec.codigo)}
-                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris ? ", ayudantía ignorada" : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
+                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
                             style={
                               gris
                                 ? undefined
@@ -247,13 +267,15 @@ export function GrillaHorario({
                             }
                             className={cx(
                               "flex w-full flex-col rounded-xl border border-l-[3.5px] px-3 py-2 text-left transition-transform active:scale-[0.99]",
-                              gris && "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75",
+                              topaCatedraRef
+                                ? "border-dashed border-warn/60 border-l-warn bg-warn-soft/50"
+                                : gris && "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75",
                             )}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1">
                               <span className="flex items-center gap-1.5">
                                 <span
-                                  className={cx("font-mono text-[12px] font-extrabold", gris && "text-fg-3")}
+                                  className={cx("font-mono text-[12px] font-extrabold", topaCatedraRef ? "text-warn" : gris && "text-fg-3")}
                                   style={gris ? undefined : { color }}
                                 >
                                   {sec.codigo}
@@ -262,8 +284,8 @@ export function GrillaHorario({
                                   {sec.seccion}
                                 </span>
                                 {tag && (
-                                  <span className="rounded-full bg-surface/80 px-1.5 py-0.5 text-[10px] font-semibold text-fg-2">
-                                    {gris ? `${tag} (ign.)` : tag}
+                                  <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
+                                    {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
                                   </span>
                                 )}
                               </span>
@@ -367,17 +389,26 @@ export function GrillaHorario({
                         )}
                       >
                         <div className="flex h-full flex-col gap-1">
-                          {items.map(({ sec, ev, color }, idx) => {
-                            const tag = etiquetaTipoEvento(ev.tipo);
-                            const gris = esEventoGris(sec.codigo, ev.tipo);
-                            const opcional = ev.tipo === "ayudantia_opcional";
+                          {items.map(({ sec, ev, color, esCatedraRef }, idx) => {
+                            const topaCatedraRef =
+                              Boolean(esCatedraRef) &&
+                              items.some((o) => !o.esCatedraRef && o.sec.codigo !== sec.codigo);
+                            const tag = esCatedraRef
+                              ? topaCatedraRef
+                                ? "Cát. (topa)"
+                                : "Cát. (ref.)"
+                              : sec.esPostulacionAyudante
+                                ? "Ayudante"
+                                : etiquetaTipoEvento(ev.tipo);
+                            const gris = Boolean(esCatedraRef) || (!sec.esPostulacionAyudante && esEventoGris(sec.codigo, ev.tipo));
+                            const opcional = !esCatedraRef && !sec.esPostulacionAyudante && ev.tipo === "ayudantia_opcional";
                             return (
                               <button
-                                key={`${sec.paquete}-${idx}`}
+                                key={`${sec.paquete}-${esCatedraRef ? "ref" : "act"}-${idx}`}
                                 type="button"
                                 onClick={() => onClickRamo?.(sec.codigo)}
-                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris ? ", ayudantía ignorada" : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
-                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${gris ? " · Ignorada" : ""}${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
+                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
+                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${esCatedraRef ? (topaCatedraRef ? " · Cátedra de referencia (topa con tus clases)" : " · Cátedra de referencia") : gris ? " · Ignorada" : ""}${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
                                 style={
                                   gris
                                     ? undefined
@@ -389,16 +420,18 @@ export function GrillaHorario({
                                 }
                                 className={cx(
                                   "group flex flex-1 flex-col justify-between rounded-xl border border-l-[3.5px] px-2 py-1.5 text-left transition-all hover:brightness-[0.98] dark:hover:brightness-110",
-                                  gris
-                                    ? "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75"
-                                    : opcional && "border-dashed",
+                                  topaCatedraRef
+                                    ? "border-dashed border-warn/60 border-l-warn bg-warn-soft/50"
+                                    : gris
+                                      ? "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75"
+                                      : opcional && "border-dashed",
                                 )}
                               >
                                 <div className="flex items-center justify-between gap-1">
                                   <span
                                     className={cx(
                                       "truncate font-mono text-[11px] font-extrabold tracking-tight",
-                                      gris && "text-fg-3",
+                                      topaCatedraRef ? "text-warn" : gris && "text-fg-3",
                                     )}
                                     style={gris ? undefined : { color }}
                                   >
@@ -413,8 +446,8 @@ export function GrillaHorario({
                                 </p>
                                 <div className="mt-1 flex items-center justify-between gap-1">
                                   {tag ? (
-                                    <span className="rounded bg-surface/80 px-1 py-px text-[9.5px] font-semibold text-fg-2">
-                                      {gris ? `${tag} (ign.)` : tag}
+                                    <span className={cx("rounded px-1 py-px text-[9.5px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
+                                      {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
                                     </span>
                                   ) : (
                                     <span className="truncate text-[9.5px] text-fg-3">

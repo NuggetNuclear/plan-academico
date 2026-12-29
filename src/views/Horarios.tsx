@@ -32,6 +32,8 @@ import {
   filtrosPorDefecto,
   generarHorarios,
   preferenciasPuntajePorDefecto,
+  ramoModoAyudante,
+  verificarTopeSeccion,
 } from "../core/horarios/motor";
 import { leerArchivoOferta } from "../core/horarios/parser";
 import {
@@ -128,6 +130,9 @@ interface EstadoGuardado {
   modo: "auto" | "manual" | "simular";
   seleccionManual: Record<string, string>;
   modoCondicional?: boolean;
+  modoAyudante?: boolean;
+  incluirLabAyudante?: boolean;
+  ayudantiasSeleccionadas?: string[];
 }
 
 function cargarEstadoInicial(): EstadoGuardado {
@@ -137,6 +142,9 @@ function cargarEstadoInicial(): EstadoGuardado {
     modo: "auto",
     seleccionManual: {},
     modoCondicional: false,
+    modoAyudante: false,
+    incluirLabAyudante: false,
+    ayudantiasSeleccionadas: [],
   };
   const raw = leerLocal(KEY_ESTADO);
   if (!raw) return def;
@@ -148,6 +156,9 @@ function cargarEstadoInicial(): EstadoGuardado {
       modo: p.modo === "manual" || p.modo === "simular" ? p.modo : "auto",
       seleccionManual: p.seleccionManual && typeof p.seleccionManual === "object" ? p.seleccionManual : {},
       modoCondicional: Boolean(p.modoCondicional),
+      modoAyudante: Boolean(p.modoAyudante),
+      incluirLabAyudante: Boolean(p.incluirLabAyudante),
+      ayudantiasSeleccionadas: Array.isArray(p.ayudantiasSeleccionadas) ? p.ayudantiasSeleccionadas : [],
     };
   } catch {
     return def;
@@ -195,6 +206,10 @@ export function Horarios() {
   const [filtros, setFiltros] = useState<FiltrosGenerador>(inicial.filtros);
   const [modo, setModo] = useState<"auto" | "manual" | "simular">(inicial.modo);
   const [modoCondicional, setModoCondicional] = useState<boolean>(Boolean(inicial.modoCondicional));
+  const [modoAyudante, setModoAyudante] = useState<boolean>(Boolean(inicial.modoAyudante));
+  const [incluirLabAyudante, setIncluirLabAyudante] = useState<boolean>(Boolean(inicial.incluirLabAyudante));
+  const [ayudantiasSeleccionadas, setAyudantiasSeleccionadas] = useState<string[]>(inicial.ayudantiasSeleccionadas ?? []);
+  const [opcionesMovilAbiertas, setOpcionesMovilAbiertas] = useState(false);
   const [seleccionManual, setSeleccionManual] = useState<Record<string, string>>(inicial.seleccionManual);
   const periodoNotasActual = obtenerPeriodo(ctx.st, "regular", ctx.st.semestreActual);
   const ramosNotasCount = periodoNotasActual?.ramos.length ?? 0;
@@ -245,9 +260,27 @@ export function Horarios() {
   useEffect(() => {
     escribirLocal(
       KEY_ESTADO,
-      JSON.stringify({ seleccionados, filtros, modo, seleccionManual, modoCondicional }),
+      JSON.stringify({
+        seleccionados,
+        filtros,
+        modo,
+        seleccionManual,
+        modoCondicional,
+        modoAyudante,
+        incluirLabAyudante,
+        ayudantiasSeleccionadas,
+      }),
     );
-  }, [seleccionados, filtros, modo, seleccionManual, modoCondicional]);
+  }, [
+    seleccionados,
+    filtros,
+    modo,
+    seleccionManual,
+    modoCondicional,
+    modoAyudante,
+    incluirLabAyudante,
+    ayudantiasSeleccionadas,
+  ]);
 
   useEffect(() => {
     escribirLocal(KEY_FAVS, JSON.stringify(favoritos));
@@ -275,9 +308,28 @@ export function Horarios() {
     [seleccionados, ramosPorCodigo],
   );
 
+  // Ramos aprobados seleccionados en Modo Ayudante (proyectados solo a bloques de ayudantía/lab + cátedra ref.)
+  const ayudantiasValidas = useMemo(() => {
+    if (!modoAyudante) return [];
+    const selSet = new Set(seleccionadosValidos);
+    return ayudantiasSeleccionadas.filter((c) => {
+      if (selSet.has(c) || !ramosPorCodigo.has(c)) return false;
+      if (infoPorCodigo.get(c)?.estado !== "aprobado") return false;
+      return ramoModoAyudante(ramosPorCodigo.get(c)!, incluirLabAyudante).secciones.length > 0;
+    });
+  }, [modoAyudante, ayudantiasSeleccionadas, seleccionadosValidos, ramosPorCodigo, infoPorCodigo, incluirLabAyudante]);
+
+  const codigosActivos = useMemo(
+    () => [...seleccionadosValidos, ...ayudantiasValidas],
+    [seleccionadosValidos, ayudantiasValidas],
+  );
+
   const ramosSeleccionados = useMemo(
-    () => seleccionadosValidos.map((c) => ramosPorCodigo.get(c)!),
-    [seleccionadosValidos, ramosPorCodigo],
+    () => [
+      ...seleccionadosValidos.map((c) => ramosPorCodigo.get(c)!),
+      ...ayudantiasValidas.map((c) => ramoModoAyudante(ramosPorCodigo.get(c)!, incluirLabAyudante)),
+    ],
+    [seleccionadosValidos, ayudantiasValidas, ramosPorCodigo, incluirLabAyudante],
   );
 
   // Generación automática sin topes
@@ -296,7 +348,7 @@ export function Horarios() {
   // Resetear índice cuando cambian los ramos o filtros
   useEffect(() => {
     setIndiceAuto(0);
-  }, [seleccionadosValidos.join(","), filtros]);
+  }, [codigosActivos.join(","), filtros]);
 
   // Secciones activas en modo manual
   const seccionesManuales = useMemo(() => {
@@ -365,6 +417,30 @@ export function Horarios() {
   }, [oferta]);
 
   // ── Handlers ──
+  const autoElegirEnManual = (ramo: (typeof ramosSeleccionados)[number]) => {
+    if (modo !== "manual") return;
+    const elegibles = filtrarSeccionesRamo(ramo, {
+      ...filtros,
+      seccionesFijas: {},
+      paquetesExcluidos: [],
+    });
+    const sinTope = elegibles.find(
+      (sec) =>
+        !verificarTopeSeccion(
+          seccionesManuales,
+          sec,
+          filtros.ignorarAyudantiaOpcional,
+          Boolean(filtros.ignorarAyudantias),
+          filtros.ignorarAyudantiasRamos,
+        ).tope,
+    );
+    if (sinTope) {
+      setSeleccionManual((prev) => ({ ...prev, [ramo.codigo]: sinTope.paquete }));
+    } else {
+      setRamoExpandido(ramo.codigo);
+    }
+  };
+
   const toggleRamo = (codigo: string) => {
     setSeleccionados((prev) => {
       const existe = prev.includes(codigo);
@@ -380,6 +456,25 @@ export function Horarios() {
         });
         return prev.filter((c) => c !== codigo);
       }
+      const r = ramosPorCodigo.get(codigo);
+      if (r) autoElegirEnManual(r);
+      return [...prev, codigo];
+    });
+  };
+
+  const toggleAyudantia = (codigo: string) => {
+    setAyudantiasSeleccionadas((prev) => {
+      const existe = prev.includes(codigo);
+      if (existe) {
+        setFiltros((f) => {
+          const nf = { ...f.seccionesFijas };
+          delete nf[codigo];
+          return { ...f, seccionesFijas: nf };
+        });
+        return prev.filter((c) => c !== codigo);
+      }
+      const r = ramosPorCodigo.get(codigo);
+      if (r) autoElegirEnManual(ramoModoAyudante(r, incluirLabAyudante));
       return [...prev, codigo];
     });
   };
@@ -570,6 +665,7 @@ export function Horarios() {
       const p = obtenerPeriodo(c.st, "regular", c.st.semestreActual, true)!;
       const yaUsados = new Set(p.ramos.map((e) => e.id));
       for (const sec of seccionesActivas) {
+        if (sec.esPostulacionAyudante) continue;
         const info = infoPorCodigo.get(sec.codigo);
         let targetId = info?.mallaId;
         // Si es electivo y la primera casilla ya se usó, buscar otra libre
@@ -675,73 +771,121 @@ export function Horarios() {
 
   return (
     <div className="space-y-4">
-      {/* ── Cabecera contextual: periodo, malla activa, oferta cargada y subir Excel ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Insignia tono="acento" icono={<CalendarClock className="size-3.5" />}>
-            Oferta {oferta?.periodo ?? "—"}
-          </Insignia>
-          <Insignia tono="ok" icono={<CheckCircle2 className="size-3.5" />}>
-            Evaluando con: {mallaActual.nombreCorto}
-          </Insignia>
-          <Boton
-            variante="fantasma"
-            tamano="sm"
-            disabled={cambiandoMalla}
-            icono={<ArrowLeftRight className="size-3.5" />}
-            onClick={async () => {
-              const ok = await cambiarMalla(otraMalla.id);
-              if (ok) toast(`Evaluando horarios con ${otraMalla.nombre}`);
-              else toast(`No se pudo cargar ${otraMalla.nombre}.`, "error");
-            }}
-          >
-            Cambiar a {otraMalla.nombreCorto}
-          </Boton>
-          {oferta && (
-            <span className="text-[12.5px] font-medium text-fg-2">
-              {oferta.ramos.length} asignaturas · {oferta.fuente}
+      {/* ── Cabecera contextual: compacta en móvil (plegable), completa en escritorio ── */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Insignia tono="acento" icono={<CalendarClock className="size-3.5" />}>
+              Oferta {oferta?.periodo ?? "—"}
+            </Insignia>
+            <span className="hidden lg:inline-flex">
+              <Insignia tono="ok" icono={<CheckCircle2 className="size-3.5" />}>
+                Evaluando con: {mallaActual.nombreCorto}
+              </Insignia>
             </span>
-          )}
+            <div className="hidden lg:block">
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                disabled={cambiandoMalla}
+                icono={<ArrowLeftRight className="size-3.5" />}
+                onClick={async () => {
+                  const ok = await cambiarMalla(otraMalla.id);
+                  if (ok) toast(`Evaluando horarios con ${otraMalla.nombre}`);
+                  else toast(`No se pudo cargar ${otraMalla.nombre}.`, "error");
+                }}
+              >
+                Cambiar a {otraMalla.nombreCorto}
+              </Boton>
+            </div>
+            {oferta && (
+              <span className="hidden text-[12.5px] font-medium text-fg-2 lg:inline">
+                {oferta.ramos.length} asignaturas · {oferta.fuente}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              ref={inputArchivoRef}
+              type="file"
+              accept=".xls,.xlsx,.xml"
+              aria-label="Subir archivo Excel de oferta académica"
+              className="hidden"
+              onChange={(e) => {
+                void subirExcel(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {ofertaCustom && (
+              <Boton
+                variante="fantasma"
+                tamano="sm"
+                icono={<RotateCcw className="size-3.5" />}
+                onClick={restaurarOfertaBase}
+              >
+                Volver a 2026-1
+              </Boton>
+            )}
+            {seccionHorarios === "armar" && modo !== "simular" && (
+              <TutorialGuia
+                id="horarios-armar"
+                titulo="Cómo armar tu horario"
+                etiquetaBoton="Ver guía"
+                pasos={PASOS_HORARIOS_ARMAR}
+              />
+            )}
+            <div className="hidden lg:block">
+              <Boton
+                variante="secundario"
+                tamano="sm"
+                icono={<Upload className="size-3.5" />}
+                onClick={() => inputArchivoRef.current?.click()}
+              >
+                Subir Excel
+              </Boton>
+            </div>
+            <div className="lg:hidden">
+              <Boton
+                variante={opcionesMovilAbiertas ? "suave" : "secundario"}
+                tamano="sm"
+                aria-expanded={opcionesMovilAbiertas}
+                icono={<SlidersHorizontal className="size-3.5" />}
+                onClick={() => setOpcionesMovilAbiertas((v) => !v)}
+              >
+                Opciones
+              </Boton>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={inputArchivoRef}
-            type="file"
-            accept=".xls,.xlsx,.xml"
-            aria-label="Subir archivo Excel de oferta académica"
-            className="hidden"
-            onChange={(e) => {
-              void subirExcel(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-          {ofertaCustom && (
+
+        {opcionesMovilAbiertas && (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3 lg:hidden">
+            <Insignia tono="ok" icono={<CheckCircle2 className="size-3.5" />}>
+              {mallaActual.nombreCorto}
+            </Insignia>
             <Boton
               variante="fantasma"
               tamano="sm"
-              icono={<RotateCcw className="size-3.5" />}
-              onClick={restaurarOfertaBase}
+              disabled={cambiandoMalla}
+              icono={<ArrowLeftRight className="size-3.5" />}
+              onClick={async () => {
+                const ok = await cambiarMalla(otraMalla.id);
+                if (ok) toast(`Evaluando horarios con ${otraMalla.nombre}`);
+                else toast(`No se pudo cargar ${otraMalla.nombre}.`, "error");
+              }}
             >
-              Volver a 2026-1
+              Cambiar a {otraMalla.nombreCorto}
             </Boton>
-          )}
-          {seccionHorarios === "armar" && modo !== "simular" && (
-            <TutorialGuia
-              id="horarios-armar"
-              titulo="Cómo armar tu horario"
-              etiquetaBoton="Ver guía"
-              pasos={PASOS_HORARIOS_ARMAR}
-            />
-          )}
-          <Boton
-            variante="secundario"
-            tamano="sm"
-            icono={<Upload className="size-3.5" />}
-            onClick={() => inputArchivoRef.current?.click()}
-          >
-            Subir Excel
-          </Boton>
-        </div>
+            <Boton
+              variante="secundario"
+              tamano="sm"
+              icono={<Upload className="size-3.5" />}
+              onClick={() => inputArchivoRef.current?.click()}
+            >
+              Subir Excel
+            </Boton>
+          </div>
+        )}
       </div>
 
       {errorCarga && !oferta && (
@@ -786,7 +930,7 @@ export function Horarios() {
           <div role="group" aria-label="Secciones del generador de horarios" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 shadow-soft">
             {(
               [
-                ["ramos", `Ramos (${seleccionadosValidos.length})`],
+                ["ramos", `Ramos (${codigosActivos.length})`],
                 [
                   "horario",
                   modo === "auto"
@@ -828,6 +972,7 @@ export function Horarios() {
               onCargarRecomendados={cargarRecomendados}
               onLimpiarSeleccion={() => {
                 setSeleccionados([]);
+                setAyudantiasSeleccionadas([]);
                 setSeleccionManual({});
                 setFiltros((f) => ({ ...f, seccionesFijas: {}, paquetesExcluidos: [], ignorarAyudantiasRamos: [] }));
               }}
@@ -847,6 +992,13 @@ export function Horarios() {
               modoCondicional={modoCondicional}
               onToggleModoCondicional={setModoCondicional}
               tieneAvanceMalla={aprobados.size > 0}
+              modoAyudante={modoAyudante}
+              onToggleModoAyudante={setModoAyudante}
+              incluirLabAyudante={incluirLabAyudante}
+              onToggleIncluirLabAyudante={setIncluirLabAyudante}
+              ayudantiasSeleccionadas={ayudantiasValidas}
+              onToggleAyudantia={toggleAyudantia}
+              onIrAMalla={() => irA("malla")}
             />
           </div>
 
@@ -1250,7 +1402,7 @@ export function Horarios() {
                 </div>
 
                 {/* Explicación breve del modo activo */}
-                <p className="text-[12.5px] text-fg-2">{DESCRIPCION_MODO[modo]}</p>
+                <p className="hidden text-[12.5px] text-fg-2 sm:block">{DESCRIPCION_MODO[modo]}</p>
 
                 {/* Presets rápidos (1-click, PC + móvil) */}
                 <div
@@ -1421,7 +1573,7 @@ export function Horarios() {
                 )}
 
                 {/* Estados vacíos / diagnóstico de conflictos */}
-                {seleccionadosValidos.length === 0 ? (
+                {codigosActivos.length === 0 ? (
                   <Vacio
                     icono={<CalendarClock className="size-5" />}
                     titulo="Arma tu horario sin topes"
@@ -1547,11 +1699,11 @@ export function Horarios() {
                 ) : null}
 
                 {/* Grilla semanal (PC) / por día (móvil) o Simulador de toma */}
-                {seleccionadosValidos.length > 0 &&
+                {codigosActivos.length > 0 &&
                   (modo === "simular" ? (
                     <SimularToma
                       ramosSeleccionados={ramosSeleccionados}
-                      codigosOrden={seleccionadosValidos}
+                      codigosOrden={codigosActivos}
                       filtros={filtros}
                       periodo={oferta.periodo}
                       onAplicarHorario={(sel) => {
@@ -1564,7 +1716,7 @@ export function Horarios() {
                   ) : (
                     <GrillaHorario
                       secciones={seccionesActivas}
-                      codigosOrden={seleccionadosValidos}
+                      codigosOrden={codigosActivos}
                       bloquesBloqueados={bloquesEfectivos}
                       onToggleBloqueo={toggleBloqueo}
                       previewSeccion={previewSeccion}
@@ -1584,7 +1736,7 @@ export function Horarios() {
             <div className={cx(pestanaMovil === "paquetes" ? "block" : "hidden lg:block")}>
               <PanelResumen
                 secciones={seccionesActivas}
-                codigosOrden={seleccionadosValidos}
+                codigosOrden={codigosActivos}
                 infoPorCodigo={infoPorCodigo}
                 periodo={oferta.periodo}
                 carrera={ctx.cur.malla.carrera}

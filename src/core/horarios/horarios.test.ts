@@ -13,6 +13,7 @@ import {
   calcularMetricas,
   filtrosPorDefecto,
   generarHorarios,
+  ramoModoAyudante,
   verificarTopeSeccion,
 } from "./motor";
 import { bloquesEnRango, parsearHorarioTexto, parsearOfertaXML } from "./parser";
@@ -396,6 +397,30 @@ describe("motor de generación sin topes", () => {
     expect(evitarTarde.horarios[0].metricas.penalizacion).toBeLessThanOrEqual(
       evitarTarde.horarios[evitarTarde.horarios.length - 1].metricas.penalizacion,
     );
+  });
+
+  it("Modo Ayudante (ramoModoAyudante) conserva solo ayudantías (y labs opcional), guarda cátedra como referencia y no se ignora con ignorarAyudantias", () => {
+    const cit2113 = oferta.ramos.find((r) => r.codigo === "CIT2113")!;
+    const soloAyud = ramoModoAyudante(cit2113, false);
+    expect(soloAyud.creditos).toBe(0);
+    expect(soloAyud.secciones.length).toBeGreaterThan(0);
+    for (const s of soloAyud.secciones) {
+      expect(s.esPostulacionAyudante).toBe(true);
+      expect(s.bloques.every((b) => b.tipo === "ayudantia" || b.tipo === "ayudantia_opcional")).toBe(true);
+      expect(s.bloquesCatedraRef?.length).toBeGreaterThan(0);
+    }
+
+    const conLab = ramoModoAyudante(cit2113, true);
+    expect(conLab.secciones[0].bloques.some((b) => b.tipo === "laboratorio")).toBe(true);
+
+    // Aunque el estudiante tenga ignorarAyudantias: true para sus ramos, la postulación a ayudante SÍ respeta topes
+    const res = generarHorarios(
+      [soloAyud],
+      { ...filtrosPorDefecto(), ignorarAyudantias: true },
+      10,
+    );
+    expect(res.horarios.length).toBeGreaterThan(0);
+    expect(res.horarios[0].metricas.diasConClases).toBeGreaterThan(0);
   });
 });
 
