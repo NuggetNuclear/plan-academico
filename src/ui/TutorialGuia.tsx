@@ -1,13 +1,32 @@
-import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowRight, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, FileSpreadsheet, FileUp, Maximize2, Minimize2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { escribirLocal, leerLocal } from "../store/ui";
 import { Boton, BotonIcono, cx } from "./primitives";
+
+export type VisualTutorial =
+  | {
+      tipo: "imagen";
+      src: string;
+      alt: string;
+      /** Porcentaje X (0–100) del objetivo en la imagen. */
+      focoX: number;
+      /** Porcentaje Y (0–100) del objetivo en la imagen. */
+      focoY: number;
+      /** Factor de zoom (ej. 2.2). */
+      zoom: number;
+      /** Etiqueta corta que aparece junto al punto pulsante. */
+      etiquetaFoco?: string;
+    }
+  | {
+      tipo: "subir-planner";
+    };
 
 export interface PasoTutorial {
   titulo: string;
   descripcion: string;
   accionSugerida?: string;
+  visual?: VisualTutorial;
 }
 
 export interface TutorialGuiaProps {
@@ -46,6 +65,119 @@ export function debeAutoAbrir(id: string, autoAbrir: boolean, totalPasos: number
   return autoAbrir && totalPasos > 0 && !tutorialVisto(id);
 }
 
+function VistaPreviaPaso({ visual, pasoKey }: { visual: VisualTutorial; pasoKey: string }) {
+  const [acercado, setAcercado] = useState(true);
+
+  useEffect(() => {
+    setAcercado(true);
+  }, [pasoKey]);
+
+  if (visual.tipo === "subir-planner") {
+    return (
+      <div className="mb-4 overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-soft">
+        <div className="flex items-center gap-1.5 border-b border-line bg-surface px-3 py-2">
+          <span className="size-2 rounded-full bg-danger/70" aria-hidden="true" />
+          <span className="size-2 rounded-full bg-warn/70" aria-hidden="true" />
+          <span className="size-2 rounded-full bg-ok/70" aria-hidden="true" />
+          <span className="ml-1.5 text-[11px] font-bold text-fg-3">Mi Carrera · Importar desde la UDP</span>
+        </div>
+        <div className="p-3.5">
+          <div className="mx-auto max-w-[300px] space-y-2.5 rounded-2xl border border-line bg-surface p-3 shadow-soft">
+            <div className="flex gap-1 rounded-full bg-surface-2 p-0.5 text-[10.5px] font-bold">
+              <span className="flex-1 rounded-full py-1 text-center text-fg-3">Solo malla · PDF</span>
+              <span className="flex-1 rounded-full bg-accent py-1 text-center text-accent-fg shadow-soft">
+                Completo · Excel
+              </span>
+            </div>
+            <div className="relative flex flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-accent/70 bg-accent-soft/40 px-3 py-4 text-center">
+              <div className="tutorial-archivo inline-flex items-center gap-1.5 rounded-full border border-ok/40 bg-surface px-2.5 py-1 text-[11px] font-bold text-fg shadow-soft">
+                <FileSpreadsheet className="size-3.5 text-ok" aria-hidden="true" />
+                <span>planner.xlsx</span>
+              </div>
+              <div className="flex items-center gap-1 text-[11.5px] font-bold text-accent">
+                <FileUp className="size-3.5" aria-hidden="true" />
+                <span>Suelta o elige tu Excel aquí</span>
+              </div>
+            </div>
+            <div className="flex items-center justify-center gap-1.5 rounded-xl bg-ok-soft px-2.5 py-1.5 text-[11px] font-bold text-ok">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Malla, notas y PPA completados</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const escala = acercado ? visual.zoom : 1;
+  const invEscala = 1 / escala;
+  const estiloZoom = {
+    transformOrigin: `${visual.focoX}% ${visual.focoY}%`,
+    "--tz-scale": String(visual.zoom),
+  } as CSSProperties;
+
+  return (
+    <div className="mb-4 overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-soft">
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-3 py-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="size-2 shrink-0 rounded-full bg-danger/70" aria-hidden="true" />
+          <span className="size-2 shrink-0 rounded-full bg-warn/70" aria-hidden="true" />
+          <span className="size-2 shrink-0 rounded-full bg-ok/70" aria-hidden="true" />
+          <span className="ml-1 truncate text-[11px] font-bold text-fg-3">Portal UDP</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAcercado((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-fg-2 hover:text-fg"
+        >
+          {acercado ? (
+            <>
+              <Minimize2 className="size-3" aria-hidden="true" />
+              <span>Ver completa</span>
+            </>
+          ) : (
+            <>
+              <Maximize2 className="size-3" aria-hidden="true" />
+              <span>Acercar</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="relative aspect-video w-full overflow-hidden bg-surface-3">
+        <div
+          key={`${pasoKey}-${acercado ? "zoom" : "full"}`}
+          style={estiloZoom}
+          className={cx("relative h-full w-full", acercado && "tutorial-zoom")}
+        >
+          <img
+            src={visual.src}
+            alt={visual.alt}
+            className="h-full w-full object-cover select-none"
+            draggable={false}
+          />
+          <div
+            aria-hidden="true"
+            style={{
+              left: `${visual.focoX}%`,
+              top: `${visual.focoY}%`,
+              transform: `scale(${invEscala})`,
+            }}
+            className="pointer-events-none absolute"
+          >
+            <span className="tutorial-ripple absolute left-0 top-0 size-9 rounded-full border-2 border-accent bg-accent/20" />
+            <span className="tutorial-tap absolute left-0 top-0 size-4 rounded-full border-2 border-white bg-accent shadow-md" />
+            {visual.etiquetaFoco && (
+              <span className="absolute top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-extrabold text-accent-fg shadow-md">
+                {visual.etiquetaFoco}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Guía paso a paso reutilizable para flujos complejos.
  * Se abre automáticamente solo la primera vez (si `autoAbrir` es true) y
@@ -77,7 +209,7 @@ export function TutorialGuia({
 
   const tituloId = useId();
   const pasoId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const cerrar = useCallback(() => {
     marcarTutorialVisto(id);
@@ -98,15 +230,18 @@ export function TutorialGuia({
   }, [total]);
 
   useLayoutEffect(() => {
-    if (!abierto) return;
+    if (!abierto || !dialogRef.current) return;
+    const dialogo = dialogRef.current;
     const previo = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
+    if (typeof dialogo.showModal === "function" && !dialogo.open) dialogo.showModal();
     document.body.style.overflow = "hidden";
     const inicial =
-      dialogRef.current?.querySelector<HTMLElement>("[data-autofocus]") ??
-      dialogRef.current;
+      dialogo.querySelector<HTMLElement>("[data-autofocus]") ??
+      dialogo;
     inicial?.focus();
     return () => {
+      if (typeof dialogo.close === "function" && dialogo.open) dialogo.close();
       document.body.style.overflow = overflow;
       if (previo?.isConnected) previo.focus();
     };
@@ -142,6 +277,7 @@ export function TutorialGuia({
   if (total === 0 || !actual) return null;
 
   const progresoPct = Math.round(((indice + 1) / total) * 100);
+  const tieneVisual = pasos.some((p) => Boolean(p.visual));
 
   return (
     <>
@@ -157,20 +293,27 @@ export function TutorialGuia({
 
       {abierto &&
         createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[3px] sm:items-center sm:p-4"
+          <dialog
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={tituloId}
+            aria-describedby={pasoId}
+            onCancel={(e) => {
+              e.preventDefault();
+              cerrar();
+            }}
             onClick={(e) => {
               if (e.target === e.currentTarget) cerrar();
             }}
+            className="fixed inset-0 z-50 m-0 flex h-dvh max-h-none w-screen max-w-none items-end justify-center border-0 bg-transparent p-0 text-fg backdrop:bg-black/55 backdrop:backdrop-blur-[3px] sm:items-center sm:p-4"
           >
             <div
-              ref={dialogRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={tituloId}
-              aria-describedby={pasoId}
               tabIndex={-1}
-              className="animar-entrada max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-surface pb-[env(safe-area-inset-bottom)] text-fg shadow-pop outline-none sm:rounded-3xl"
+              className={cx(
+                "animar-entrada max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-surface pb-[env(safe-area-inset-bottom)] text-fg shadow-pop outline-none sm:rounded-3xl",
+                tieneVisual ? "max-w-lg" : "max-w-md",
+              )}
             >
               <div className="flex items-start gap-3.5 px-6 pt-6">
                 <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
@@ -238,6 +381,7 @@ export function TutorialGuia({
               )}
 
               <div id={pasoId} className="px-6 py-5">
+                {actual.visual && <VistaPreviaPaso visual={actual.visual} pasoKey={`${id}-${indice}`} />}
                 <h3 className="text-[15px] font-bold tracking-tight text-fg">
                   {actual.titulo}
                 </h3>
@@ -302,7 +446,7 @@ export function TutorialGuia({
                 </div>
               </div>
             </div>
-          </div>,
+          </dialog>,
           document.body,
         )}
     </>

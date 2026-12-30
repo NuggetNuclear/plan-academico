@@ -12,6 +12,70 @@ import { useApp, accionDeshacer } from "../store/app";
 import { toast, useUI } from "../store/ui";
 import { CabeceraModal, Modal } from "../ui/overlays";
 import { Aviso, Boton, Insignia, Segmentado, cx } from "../ui/primitives";
+import { TutorialGuia, type PasoTutorial } from "../ui/TutorialGuia";
+
+const PASOS_EXCEL_UDP: PasoTutorial[] = [
+  {
+    titulo: "Entra a «Mi Registro Académico»",
+    descripcion: "En el portal de estudiantes UDP (Estudiante - Inicio), haz clic en la tarjeta «Mi Registro Académico».",
+    visual: {
+      tipo: "imagen",
+      src: `${import.meta.env.BASE_URL}tutorial/udp-inicio.jpg`,
+      alt: "Portal UDP mostrando la tarjeta Mi Registro Académico",
+      focoX: 26.5,
+      focoY: 36.5,
+      zoom: 2.15,
+      etiquetaFoco: "Mi Registro Académico",
+    },
+  },
+  {
+    titulo: "Abre el selector de Layout",
+    descripcion: "Dentro de «Información académica», presiona la flecha hacia abajo (∨) a la izquierda de la tuerca.",
+    visual: {
+      tipo: "imagen",
+      src: `${import.meta.env.BASE_URL}tutorial/udp-registro.png`,
+      alt: "Barra de herramientas de Información académica señalando la flecha de Layout",
+      focoX: 18.8,
+      focoY: 24.8,
+      zoom: 2.7,
+      etiquetaFoco: "Presiona esta flecha",
+    },
+  },
+  {
+    titulo: "Busca «planner» y escógelo",
+    descripcion: "Escribe «planner» en el buscador del menú Layout y haz clic en la opción «planner» para activar todas las columnas que lee la app.",
+    visual: {
+      tipo: "imagen",
+      src: `${import.meta.env.BASE_URL}tutorial/udp-registro.png`,
+      alt: "Menú Layout con el filtro plan mostrando la opción planner",
+      focoX: 18.5,
+      focoY: 34.2,
+      zoom: 2.35,
+      etiquetaFoco: "Escoge «planner»",
+    },
+  },
+  {
+    titulo: "Descarga el Excel",
+    descripcion: "Presiona el ícono de hoja/exportar que está a la derecha de la tuerca para descargar tu archivo Excel (.xlsx).",
+    accionSugerida: "Si se descarga en .xls, ábrelo en Excel y guárdalo como .xlsx antes de subirlo.",
+    visual: {
+      tipo: "imagen",
+      src: `${import.meta.env.BASE_URL}tutorial/udp-registro.png`,
+      alt: "Ícono de hoja a la derecha de la tuerca para exportar el Excel",
+      focoX: 23.0,
+      focoY: 24.8,
+      zoom: 3.1,
+      etiquetaFoco: "Descargar Excel",
+    },
+  },
+  {
+    titulo: "Súbelo aquí al Planner",
+    descripcion: "Arrastra o elige el archivo descargado en «Completo · Excel» y tu malla, notas, repeticiones y PPA se completan solos.",
+    visual: {
+      tipo: "subir-planner",
+    },
+  },
+];
 
 type Modo = "rapido" | "avanzado";
 
@@ -95,13 +159,13 @@ function Tutorial() {
       <div className="space-y-4 border-t border-line px-4 py-4">
         <ol className="list-decimal space-y-1.5 pl-5 text-[13px] text-fg-2">
           <li>
-            En tu portal de la UDP abre el reporte <strong className="text-fg">Trabajo académico del estudiante</strong>.
+            En el portal UDP entra a <strong className="text-fg">Mi Registro Académico</strong>.
           </li>
           <li>
-            Déjalo con <strong className="text-fg">todo tu historial</strong> (sin filtrar por año ni semestre, incluyendo semestres especiales).
+            En <strong className="text-fg">Información académica</strong>, toca la <strong className="text-fg">flecha (∨)</strong> de Layout, busca <strong className="text-fg">planner</strong> y escógelo.
           </li>
           <li>
-            Expórtalo a <strong className="text-fg">Excel (.xlsx)</strong> y súbelo aquí. Si queda en .xls, ábrelo y guárdalo como .xlsx.
+            Descárgalo con el <strong className="text-fg">ícono de hoja a la derecha de la tuerca</strong> y sube el <strong className="text-fg">.xlsx</strong> aquí.
           </li>
         </ol>
         <div>
@@ -221,6 +285,19 @@ export function ImportarUDP() {
                   "PPA y estadísticas listos desde el primer momento",
                 ]}
               />
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-accent-line bg-accent-soft/60 px-4 py-3">
+                <p className="min-w-0 flex-1 text-[13px] font-semibold text-fg">
+                  ¿Cómo descargar el Excel desde el portal UDP?
+                </p>
+                <TutorialGuia
+                  id="importar-excel-udp"
+                  titulo="Cómo descargar y subir tu Excel UDP"
+                  etiquetaBoton="Ver guía visual"
+                  autoAbrir={false}
+                  pasos={PASOS_EXCEL_UDP}
+                  className="!bg-accent !text-accent-fg hover:!opacity-95"
+                />
+              </div>
               <Tutorial />
               <Aviso tono="acento" icono={<Sparkles />}>
                 Opcional: arrastra <strong>también el PDF</strong> del Avance curricular. Completa los nombres de Formación General y avisa si algo no cuadra entre ambos.

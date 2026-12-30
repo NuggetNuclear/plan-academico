@@ -278,6 +278,59 @@ input[type="range"].rango:disabled {
   animation: fundido 0.15s ease-out both;
 }
 
+@keyframes tutorial-zoom-in {
+  0%, 15% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(var(--tz-scale, 2.2));
+  }
+}
+@keyframes tutorial-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+@keyframes tutorial-tap {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  45% {
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+}
+@keyframes tutorial-archivo-caer {
+  0% {
+    transform: translateY(-10px) scale(0.95);
+    opacity: 0;
+  }
+  20%, 75% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(6px) scale(0.96);
+    opacity: 0;
+  }
+}
+.tutorial-zoom {
+  animation: tutorial-zoom-in 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.tutorial-ripple {
+  animation: tutorial-ripple 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.tutorial-tap {
+  animation: tutorial-tap 1.5s ease-in-out infinite;
+}
+.tutorial-archivo {
+  animation: tutorial-archivo-caer 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
