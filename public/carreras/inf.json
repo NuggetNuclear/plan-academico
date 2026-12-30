@@ -82,7 +82,7 @@
     {"id": "CIT-34XX", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 9, "req": [], "tipo": "TIC", "area": "ELE"},
     {"id": "CIT-3000", "nombre": "Arquitectura de Software", "creditos": 6, "semestre": 9, "req": ["CIT-2012"], "tipo": "FI", "area": "SWD"},
     {"id": "CIT-3202", "nombre": "Data Science", "creditos": 6, "semestre": 9, "req": ["CIT-2204", "CIT-2009", "CIT-2013"], "tipo": "AN", "area": "SWD"},
-    {"id": "CIT-4001", "nombre": "Práctica Profesional II", "creditos": 7, "semestre": 9, "req": [], "tipo": "ELEC", "reglaPractica": {"hastaSemestre": 8, "maxDeuda": 1, "sinDeuda": ["CIT-2207"]}, "aviso": "Para inscribirla debes tener aprobado todo hasta el semestre 8. Puedes deber como máximo un ramo (que no puede ser Evaluación de Proyectos TIC) y debes cursarlo en paralelo: si lo repruebas, la práctica también queda reprobada."},
+    {"id": "CIT-4001", "nombre": "Práctica Profesional II", "creditos": 7, "semestre": 9, "req": [], "tipo": "ELEC", "reglaPractica": {"hastaSemestre": 8, "maxDeuda": 1}, "aviso": "Para inscribirla debes tener aprobado todo hasta el semestre 8. Puedes deber como máximo un ramo (incluido Evaluación de Proyectos TIC) y debes cursarlo en paralelo: si lo repruebas, la práctica también queda reprobada."},
     {"id": "CIT-33XY", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "FI", "area": "ELE"},
     {"id": "CIT-34XY", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "TIC", "area": "ELE"},
     {"id": "CIT-34XZ", "nombre": "Electivo Profesional", "creditos": 6, "semestre": 10, "req": [], "tipo": "TIC", "area": "ELE"},

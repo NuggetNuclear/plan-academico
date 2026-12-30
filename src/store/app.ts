@@ -235,7 +235,10 @@ export function firmaPlanificacion(ctx: Ctx): string {
     st.semestreActual,
     st.maxCreditos,
     st.modoPractica,
+    Object.entries(st.modoPracticas ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     st.cierrePracticaVerano ?? "antes_febrero",
+    Object.entries(st.cierrePracticasVerano ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    Boolean(st.electivosAlFinal),
     st.inglesEximido,
   ]);
 }

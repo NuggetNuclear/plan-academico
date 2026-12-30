@@ -1,7 +1,7 @@
 // Puente entre la oferta académica (Excel UDP) y la malla / avance del estudiante en Notas.
 import { aprobadosSet, estadoRamo, nombreRamo, siglaRamo, type Ctx, type EstadoRamo } from "../academic";
 import { evaluarReglaPractica, evaluarReglaTitulacion } from "../curriculum";
-import { generarPlanes } from "../planner";
+import { cierrePracticaVeranoDe, generarPlanes } from "../planner";
 import { claveCodigo, grupoLibre, mapaMalla } from "../../importar/udp";
 import type { OfertaAcademica, RamoOferta } from "./types";
 
@@ -99,15 +99,17 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
   if (mallaId && ctx.cur.map[mallaId]) {
     const r = ctx.cur.map[mallaId];
     const est = estadoRamo(ctx, mallaId, apr);
-    const cierrePractica = (ctx.st as { cierrePracticaVerano?: string }).cierrePracticaVerano;
-    const terminaDespuesFeb =
-      cierrePractica === "febrero_o_despues" || cierrePractica === "despues_febrero";
-    const notaPracticaVerano =
-      mallaId === "CIT-2206" && Boolean(ctx.cur.map["CIT-4000"]) && !apr.has("CIT-4000")
-        ? terminaDespuesFeb
-          ? "Si haces Práctica I en verano, solo puedes tomar Gestión Organizacional al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional (marcaste término después de febrero, por lo que se desplaza al semestre posterior). Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela)."
-          : "Si haces Práctica I en verano, solo puedes tomar Gestión Organizacional al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional (sin ramos pendientes de S1–S4). Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela)."
-        : undefined;
+    const practicasReqPendientes = r.req.filter(
+      (reqId) => Boolean(ctx.cur.map[reqId]?.reglaPractica) && !apr.has(reqId),
+    );
+    const notasPracticas = practicasReqPendientes.map((reqId) => {
+      const terminaDespuesFeb = cierrePracticaVeranoDe(ctx.st, reqId) === "febrero_o_despues";
+      const nombrePrac = nombreRamo(ctx, reqId);
+      return terminaDespuesFeb
+        ? `Si haces ${nombrePrac} en verano, solo puedes tomar ${r.nombre} al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional (marcaste término después de febrero, por lo que se desplaza al semestre posterior). Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).`
+        : `Si haces ${nombrePrac} en verano, solo puedes tomar ${r.nombre} al semestre siguiente si la terminas dentro de febrero (informe ≤ 1 de marzo) y sin práctica condicional. Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).`;
+    });
+    const notaPracticaVerano = notasPracticas.length > 0 ? notasPracticas.join(" ") : undefined;
 
     if (est === "aprobado") {
       return { estado: "aprobado", mallaId, semestreMalla: r.semestre, etiqueta: "Aprobado" };

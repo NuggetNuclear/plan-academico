@@ -123,7 +123,7 @@ export function Ayuda() {
                   <strong>Carga regular máxima:</strong> <strong>{ctx.cur.malla.maxCreditosSemestre ?? 36} créditos por semestre</strong> (72 créditos por año), aplicable tanto a Malla 2020 como a Malla 2026 (<em>Reglamento de Estudiantes de Pregrado UDP, Título VII, Art. 16</em>).
                 </li>
                 <li>
-                  <strong>Sobrecarga académica (&gt;36 créditos):</strong> requiere <strong>solicitud fundada aprobada por la Dirección de Escuela / Secretaría de Estudios</strong> (vía <code>solicitudes-fic.udp.cl</code>). Se evalúa caso a caso según rendimiento previo (sin causal vigente / buen PPA) o proximidad de egreso y disponibilidad de vacantes; en la práctica suele autorizarse hasta <strong>40–42 créditos</strong> (+1 asignatura).
+                  <strong>Sobrecarga académica (&gt;36 créditos):</strong> requiere <strong>solicitud fundada aprobada por la Dirección de Escuela / Secretaría de Estudios</strong> (vía <code>solicitudes-fic.udp.cl</code>) y haber cursado al menos <strong>2 semestres al tope de créditos con buen rendimiento</strong> (sin reprobados y promedio ≥ 4,5). En la práctica suele autorizarse hasta <strong>40–42 créditos</strong> (+1 asignatura).
                 </li>
               </ul>
             </div>

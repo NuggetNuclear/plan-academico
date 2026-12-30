@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { nombreRamo, siglaRamo } from "../../core/academic";
-import { etiquetaVeranoDespues, fechaEgreso } from "../../core/curriculum";
+import { etiquetaVeranoDespues, fechaEgreso, fechaReferenciaPlan } from "../../core/curriculum";
 import { plural } from "../../core/format";
 import {
   creditosSobrecupo,
@@ -86,6 +86,8 @@ interface Props {
   onMover: (ramo: Ramo, origen: number, el: HTMLElement) => void;
   onMoverDirecto: (ramoId: string, origen: number, destino: number) => void;
   onActivarEdicion: () => void;
+  electivosAlFinal: boolean;
+  onToggleElectivosAlFinal: (v: boolean) => void;
 }
 
 export function TableroSemestres({
@@ -113,12 +115,16 @@ export function TableroSemestres({
   onMover,
   onMoverDirecto,
   onActivarEdicion,
+  electivosAlFinal,
+  onToggleElectivosAlFinal,
 }: Props) {
   const ctx = useCtx();
   const [vista, setVista] = useState<"tablero" | "lista">("tablero");
   const [focoId, setFocoId] = useState<string | null>(null);
 
   const esIntensivo = plan.modo === "cram" || plan.modo === "mega-cram";
+  const tieneCursando = plan.semestres.some((s) => s.tipo === "cursando");
+  const hoyRef = fechaReferenciaPlan(!tieneCursando);
   const activoId = arrastrando?.ramo.id ?? focoId;
 
   // Prerrequisitos directos y ramos que desbloquea el ramo enfocado/arrastrado
@@ -162,6 +168,20 @@ export function TableroSemestres({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={electivosAlFinal}
+            onClick={() => onToggleElectivosAlFinal(!electivosAlFinal)}
+            title="En los planes automáticos, deja los electivos profesionales para los últimos semestres sin alargar tu egreso"
+            className={cx(
+              "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition-colors",
+              electivosAlFinal
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-line-strong bg-surface text-fg-2 hover:bg-surface-2 hover:text-fg",
+            )}
+          >
+            Electivos al final
+          </button>
           {editable && !editando && (
             <button
               type="button"
@@ -204,24 +224,45 @@ export function TableroSemestres({
         </div>
       </div>
 
-      {/* Leyenda compacta cuando hay un ramo enfocado */}
-      {activoId && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-line bg-surface-2/80 px-3.5 py-2 text-[12px]"
-        >
-          <span className="font-bold text-fg">{nombreRamo(ctx, activoId)}:</span>
-          <span className="inline-flex items-center gap-1.5 text-fg-2">
-            <span className="size-2 rounded-full bg-warn" aria-hidden="true" />
-            Requisitos ({reqsDeActivo.size})
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-fg-2">
-            <span className="size-2 rounded-full bg-ok" aria-hidden="true" />
-            Desbloquea ({desbloqueaActivo.size})
-          </span>
-        </div>
-      )}
+      {/* Leyenda fija: reserva altura siempre para evitar que el tablero salte al hacer hover */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={cx(
+          "flex min-h-[38px] flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border px-3.5 py-2 text-[12px] transition-colors",
+          activoId
+            ? "border-line-strong bg-surface-2"
+            : "border-line/70 bg-surface-2/50 text-fg-3",
+        )}
+      >
+        {activoId ? (
+          <>
+            <span className="max-w-full truncate font-bold text-fg">{nombreRamo(ctx, activoId)}:</span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-2">
+              <span className="size-2 rounded-full bg-warn" aria-hidden="true" />
+              Requisitos ({reqsDeActivo.size})
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-2">
+              <span className="size-2 rounded-full bg-ok" aria-hidden="true" />
+              Desbloquea ({desbloqueaActivo.size})
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <span className="size-2 rounded-full bg-warn" aria-hidden="true" />
+              Requisitos
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <span className="size-2 rounded-full bg-ok" aria-hidden="true" />
+              Desbloquea
+            </span>
+            <span className="hidden text-fg-3 sm:inline">
+              · Pasa el cursor por un ramo para resaltarlos
+            </span>
+          </>
+        )}
+      </div>
 
       {/* Contenedor del tablero (columnas lado a lado) o lista vertical */}
       <div
@@ -233,12 +274,13 @@ export function TableroSemestres({
       >
         {futuros.map((sem) => {
           const esProximo = sem === proximo;
+          const esCursando = sem.tipo === "cursando";
           const esFuturo = sem.tipo === "futuro";
           const destino = editable && esFuturo ? estadoDestino(sem.numero) : null;
-          const cal = esFuturo
-            ? fechaEgreso(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones)
+          const cal = esFuturo || esCursando
+            ? fechaEgreso(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones, hoyRef)
             : sem.tipo === "verano"
-              ? `${etiquetaVeranoDespues(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones)} · tras Sem. ${sem.numero}`
+              ? `${etiquetaVeranoDespues(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones, hoyRef)} · tras Sem. ${sem.numero}`
               : null;
           const sobrecupo =
             esFuturo && !esIntensivo ? creditosSobrecupo(ctx, sem.ramos) : 0;
@@ -281,6 +323,11 @@ export function TableroSemestres({
               <div className="border-b border-line pb-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
+                    {esCursando && (
+                      <p className="text-[11px] font-extrabold tracking-wide text-info uppercase">
+                        Semestre actual
+                      </p>
+                    )}
                     {esProximo && (
                       <p className="text-[11px] font-extrabold tracking-wide text-accent uppercase">
                         Tu próximo semestre
@@ -351,7 +398,7 @@ export function TableroSemestres({
                 {sem.ramos.map((ramo) => {
                   const nombre = nombreRamo(ctx, ramo.id);
                   const sigla = siglaRamo(ctx, ramo.id);
-                  const movible = editable && esFuturo && !esIntensivo;
+                  const movible = editable && (esFuturo || (sem.tipo === "verano" && !!ramo.reglaPractica));
                   const estaArrastrando = arrastrando?.ramo.id === ramo.id;
                   const esReq = reqsDeActivo.has(ramo.id);
                   const esDesbloqueado = desbloqueaActivo.has(ramo.id);
@@ -362,7 +409,10 @@ export function TableroSemestres({
                   const esReplan = replanificadosIds.has(ramo.id);
                   const intento = (fallosProyectados[ramo.id] ?? 0) + 1;
                   const bloqueo = bloqueadosMap.get(`${sem.numero}:${ramo.id}`);
-                  const deuda = ramo.reglaPractica ? deudaPracticaEnPlan(ctx, plan, sem, ramo, reprobadosOverride) : [];
+                  const deuda =
+                    sem.tipo !== "verano" && ramo.reglaPractica
+                      ? deudaPracticaEnPlan(ctx, plan, sem, ramo, reprobadosOverride)
+                      : [];
                   const palancasRamo = (sem.palancas ?? []).filter((p) => p.ramoId === ramo.id);
                   const sobrecupoRamo =
                     sem.tipo !== "verano" && (esIntensivo ? !!ramo.reglaPractica : esPracticaSobrecupo(ctx, ramo));
@@ -416,7 +466,7 @@ export function TableroSemestres({
                       onDragEnd={movible ? onDragEndRamo : undefined}
                       style={{ borderLeftColor: colorTipo(ctx.cur, ramo.tipo) }}
                       className={cx(
-                        "rounded-xl border border-l-[3.5px] bg-surface-2/55 transition-all",
+                        "relative rounded-xl border border-l-[3.5px] bg-surface-2/55 transition-[border-color,background-color,opacity,box-shadow] duration-150",
                         estaArrastrando && "scale-[0.98] opacity-40 ring-2 ring-accent",
                         esFoco && !estaArrastrando && "border-accent bg-accent-soft/35 shadow-soft",
                         esReq && "border-warn bg-warn-soft/45 ring-1 ring-warn/50",
@@ -426,6 +476,17 @@ export function TableroSemestres({
                         movible && "cursor-grab active:cursor-grabbing",
                       )}
                     >
+                      {(esReq || esDesbloqueado) && (
+                        <span
+                          aria-hidden="true"
+                          className={cx(
+                            "pointer-events-none absolute -top-2 right-2 z-10 rounded-full px-1.5 py-0.5 text-[9.5px] leading-none font-bold shadow-sm",
+                            esReq ? "bg-warn text-white" : "bg-ok text-white",
+                          )}
+                        >
+                          {esReq ? "Requisito" : "Desbloquea"}
+                        </span>
+                      )}
                       <div className="p-2.5">
                         {movible ? (
                           <button
@@ -480,20 +541,20 @@ export function TableroSemestres({
                           </div>
                         )}
 
-                        {/* Etiquetas esenciales (compactas) */}
-                        {(esReq ||
-                          esDesbloqueado ||
-                          esCritico ||
+                        {/* Etiquetas esenciales (compactas y estables, sin saltar al hacer hover) */}
+                        {(esCritico ||
                           esReplan ||
                           intento >= 2 ||
                           bloqueo ||
+                          deuda.length > 0 ||
                           sobrecupoRamo ||
                           palancasRamo.length > 0) && (
                           <div className="mt-1.5 flex flex-wrap gap-1">
-                            {esReq && <Insignia tono="warn">Requisito</Insignia>}
-                            {esDesbloqueado && <Insignia tono="ok">Desbloquea</Insignia>}
                             {esCritico && <Insignia tono="acento">Ruta crítica</Insignia>}
                             {esReplan && <Insignia tono="warn">Replanificado</Insignia>}
+                            {deuda.length > 0 && !palancasRamo.some((p) => p.tipo === "practica-deuda") && (
+                              <Insignia tono="warn">Condicionada</Insignia>
+                            )}
                             {intento >= 3 ? (
                               <Insignia tono="danger">{intento}.º int. · causal b</Insignia>
                             ) : intento === 2 ? (

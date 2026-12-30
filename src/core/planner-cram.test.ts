@@ -114,10 +114,10 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     expect(cram!.semestresAhorrados).toBe(normal!.semestresRestantes - cram!.semestresRestantes);
     expect(cram!.creditosMaximos).toBeLessThanOrEqual(36);
 
-    expect(megaCram!.semestresRestantes).toBeLessThan(normal!.semestresRestantes);
-    expect(megaCram!.semestresAhorrados).toBe(normal!.semestresRestantes - megaCram!.semestresRestantes);
-    expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(1);
-    expect(megaCram!.creditosMaximos).toBeLessThanOrEqual(42);
+    // Sin 2 semestres previos al tope con buen rendimiento, MEGA CRAM no activa sobrecarga (>36 cr).
+    expect(megaCram!.semestresRestantes).toBeLessThanOrEqual(normal!.semestresRestantes);
+    expect(megaCram!.creditosMaximos).toBeLessThanOrEqual(36);
+    expect(megaCram!.palancasUsadas?.some((p) => p.tipo === "sobrecarga")).toBe(false);
 
     // Cram nunca usa sobrecarga ni condicionales.
     expect(cram!.palancasUsadas?.some((p) => p.tipo === "sobrecarga")).toBe(false);
@@ -126,9 +126,11 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     expect(cram!.palancasUsadas?.some((p) => p.tipo === "titulacion-paralelo" || p.tipo === "verano-dege")).toBe(true);
     expect(cram!.palancasUsadas?.some((p) => p.tipo === "verano-practica" || p.tipo === "practica-deuda" || p.tipo === "practica-sobrecupo")).toBe(true);
 
-    // MEGA CRAM etiqueta explícitamente sobrecarga y/o condicionales.
+    // MEGA CRAM no activa sobrecarga sin 2 sem. al tope; usa palancas reglamentarias o condicionales.
     expect(
-      megaCram!.palancasUsadas?.some((p) => p.tipo === "sobrecarga" || p.tipo === "condicional"),
+      megaCram!.palancasUsadas?.some(
+        (p) => p.tipo === "condicional" || p.tipo === "titulacion-paralelo" || p.tipo === "verano-dege",
+      ),
     ).toBe(true);
   });
 
@@ -184,11 +186,32 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(1);
   });
 
-  it("Malla 2026 (estudiante en S6 con S1-S5 aprobados): Full Cram y MEGA CRAM respetan veranos reales y 30 cr de titulación", () => {
+  it("Malla 2026 (estudiante en S6 con S1-S5 aprobados): Full Cram y MEGA CRAM respetan veranos reales y requisito de sobrecarga", () => {
     const agosto2026 = new Date(2026, 7, 15);
     const marcas: Record<string, number> = {};
     malla2026.ramos.filter((r) => r.semestre <= 5).forEach((r) => (marcas[r.id] = r.semestre));
-    const ctx = ctxDe(malla2026, { semestreActual: 6, marcas });
+    const ctx = ctxDe(malla2026, {
+      semestreActual: 6,
+      marcas,
+      periodos: [
+        {
+          tipo: "regular",
+          numero: 4,
+          ramos: [
+            { uid: "u1", id: "CIT-2504", categorias: [], notaFinal: 5.5, creditos: 18 },
+            { uid: "u2", id: "CIT-2307", categorias: [], notaFinal: 5.2, creditos: 18 },
+          ],
+        },
+        {
+          tipo: "regular",
+          numero: 5,
+          ramos: [
+            { uid: "u3", id: "CIT-1410", categorias: [], notaFinal: 5.0, creditos: 18 },
+            { uid: "u4", id: "CIT-2309", categorias: [], notaFinal: 5.4, creditos: 18 },
+          ],
+        },
+      ],
+    });
 
     const normal = generarPlanes(ctx, undefined, agosto2026)[0];
     const cram = generarPlanCram(ctx, undefined, undefined, agosto2026)!;
@@ -203,6 +226,29 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     expect(
       mega.palancasUsadas?.some((p) => p.tipo === "sobrecarga" || p.tipo === "condicional" || p.tipo === "titulacion-paralelo"),
     ).toBe(true);
+  });
+
+  it("permite Práctica II condicionada debiendo Evaluación de Proyectos TIC (CIT-2207) y Titulación en paralelo con Proyecto en TICs II (CIT-3203)", () => {
+    const marcas: Record<string, number> = {};
+    malla2020.ramos
+      .filter((r) => r.semestre <= 8 && r.id !== "CIT-2207")
+      .forEach((r) => (marcas[r.id] = r.semestre));
+    // Dejamos S9/S10 electivos aprobados para comprobar el caso de <=2 pendientes con CIT-3203.
+    ["CIT-33XY", "CIT-34XY", "CIT-34XZ", "CIT-33XZ"].forEach((id) => (marcas[id] = 10));
+    const ctx = ctxDe(malla2020, { semestreActual: 9, marcas });
+    const prac2 = ctx.cur.map["CIT-4001"];
+    const ev = evaluarReglaPractica(prac2, new Set(Object.keys(marcas)));
+    expect(ev.ok).toBe(true);
+    expect(ev.deuda).toEqual(["CIT-2207"]);
+
+    const cram = generarPlanCram(ctx)!;
+    const semPrac2 = cram.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4001"))!;
+    const semEval = cram.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-2207"))!;
+    expect(semPrac2.numero).toBe(semEval.numero);
+
+    const semTit = cram.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4002"))!;
+    const semTics2 = cram.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-3203"))!;
+    expect(semTit.numero).toBe(semTics2.numero);
   });
 
   it("Práctica condicionada con 1 deuda en paralelo se etiqueta con `practica-deuda` en Cram", () => {
@@ -327,7 +373,8 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     const semDe = (plan: Plan, id: string) =>
       plan.semestres.find((s) => s.ramos.some((r) => r.id === id))!;
 
-    // Normal en verano (marzo: S4 fue 2.º sem., Verano 4 es verano real): CIT-4000 con deuda CIT-2008 -> CIT-2206 no puede quedar en S5.
+    // Normal en verano (marzo: S4 fue 2.º sem.): CIT-4000 con deuda CIT-2008 NO puede ir en Verano 4;
+    // se agenda tras aprobar CIT-2008 y CIT-2206 va estrictamente después de CIT-4000.
     const marzo2026 = new Date(2026, 2, 15);
     const ctxVeranoDeuda = ctxDe(malla2020, {
       semestreActual: 5,
@@ -338,7 +385,8 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     const planVeranoDeuda = generarPlanes(ctxVeranoDeuda, undefined, marzo2026)[0];
     const ver4000 = semDe(planVeranoDeuda, "CIT-4000");
     const ges2206N = semDe(planVeranoDeuda, "CIT-2206");
-    expect(ges2206N.numero).toBeGreaterThanOrEqual(ver4000.numero + 2);
+    expect(ver4000.numero).toBeGreaterThan(4);
+    expect(ges2206N.numero).toBeGreaterThan(ver4000.numero);
 
     // MEGA CRAM: CIT-4000 condicional en S5 -> CIT-2206 NO puede ir en S5 (ni por levantamiento condicional).
     const ctxMegaDeuda = ctxDe(malla2020, {
@@ -381,5 +429,72 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     expect(sem4000.tipo).toBe("futuro");
     expect(sem4000.numero).toBe(7);
     expect(cramInvierno.palancasUsadas?.some((p) => p.ramoId === "CIT-4000" && p.tipo === "practica-sobrecupo")).toBe(true);
+  });
+
+  it("permite configurar cada práctica de forma independiente (una en verano y otra en carga/sobrecupo) y bloquea dependientes si el cierre es tardío", () => {
+    const marcas: Record<string, number> = {};
+    malla2020.ramos
+      .filter((r) => r.semestre <= 6 && r.id !== "CIT-4000")
+      .forEach((r) => (marcas[r.id] = r.semestre));
+
+    const marzo2026 = new Date(2026, 2, 15);
+    const ctx = ctxDe(malla2020, {
+      semestreActual: 7,
+      marcas,
+      modoPractica: "carga",
+      modoPracticas: {
+        "CIT-4000": "verano",
+        "CIT-4001": "sobrecupo",
+      },
+      cierrePracticasVerano: {
+        "CIT-4000": "febrero_o_despues",
+        "CIT-4001": "antes_febrero",
+      },
+    });
+    const plan = generarPlanes(ctx, undefined, marzo2026)[0];
+    const sem4000 = plan.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4000"))!;
+    const sem4001 = plan.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4001"))!;
+    const sem2206 = plan.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-2206"))!;
+
+    // CIT-4000 va en verano (independiente de modoPractica="carga"), y como cierra después de febrero bloquea CIT-2206 en S7.
+    expect(sem4000.tipo).toBe("verano");
+    expect(sem2206.numero).toBeGreaterThanOrEqual(sem4000.numero + 2);
+    expect(puedeMoverRamo(ctx, plan, "CIT-2206", sem2206.numero, 7)).toBe(false);
+
+    // CIT-4001 NO va en verano: se ubica en un semestre regular (futuro) en modo sobrecupo.
+    expect(sem4001.tipo).toBe("futuro");
+
+    // Mover un ramo independiente (ej. CIT-33XX) a otro semestre regular anterior a titulación NO debe romper los requisitos.
+    const semTit = plan.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4002"))!;
+    const sem33 = plan.semestres.find((s) => s.tipo === "futuro" && s.ramos.some((r) => r.id === "CIT-33XX"));
+    const semDest = plan.semestres.find(
+      (s) => s.tipo === "futuro" && s.numero !== sem33?.numero && s.numero < semTit.numero && s.creditos + 6 <= 36,
+    );
+    if (sem33 && semDest) {
+      expect(puedeMoverRamo(ctx, plan, "CIT-33XX", sem33.numero, semDest.numero)).toBe(true);
+    }
+  });
+
+  it("electivosAlFinal pospone electivos profesionales a semestres posteriores sin alargar el egreso", () => {
+    const marcas: Record<string, number> = {};
+    malla2020.ramos
+      .filter((r) => r.semestre <= 6)
+      .forEach((r) => (marcas[r.id] = r.semestre));
+    const marzo2026 = new Date(2026, 2, 15);
+    const ctxSin = ctxDe(malla2020, { semestreActual: 7, marcas, electivosAlFinal: false });
+    const ctxCon = ctxDe(malla2020, { semestreActual: 7, marcas, electivosAlFinal: true });
+
+    const planSin = generarPlanes(ctxSin, undefined, marzo2026)[0];
+    const planCon = generarPlanes(ctxCon, undefined, marzo2026)[0];
+
+    expect(planCon.semestresRestantes).toBeLessThanOrEqual(planSin.semestresRestantes);
+    const electivosEnPrimerSem = (p: Plan) =>
+      (p.semestres.find((s) => s.tipo === "futuro")?.ramos ?? []).filter((r) => r.area === "ELE").length;
+    expect(electivosEnPrimerSem(planCon)).toBeLessThanOrEqual(electivosEnPrimerSem(planSin));
+
+    const cramSin = generarPlanCram(ctxSin, undefined, undefined, marzo2026)!;
+    const cramCon = generarPlanCram(ctxCon, undefined, undefined, marzo2026)!;
+    expect(cramCon.semestresRestantes).toBeLessThanOrEqual(cramSin.semestresRestantes);
+    expect(electivosEnPrimerSem(cramCon)).toBeLessThanOrEqual(electivosEnPrimerSem(cramSin));
   });
 });

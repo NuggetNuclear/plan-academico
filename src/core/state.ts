@@ -139,8 +139,14 @@ export interface PlannerState {
   /** Semestres tras los cuales la UDP aceptó tu permanencia estando en causal de eliminación. */
   permanenciasUDP: number[];
   modoPractica: ModoPractica;
-  /** Cuándo termina la práctica de verano (afecta si CIT-2206 se habilita al semestre siguiente o un semestre después). */
+  /** Modo independiente por cada práctica (id del ramo → modo). Si no está definido, usa `modoPractica`. */
+  modoPracticas?: Record<string, ModoPractica>;
+  /** Cuándo termina la práctica de verano (por defecto global). */
   cierrePracticaVerano?: CierrePracticaVerano;
+  /** Fecha de término independiente por cada práctica de verano (id del ramo → cierre). Si no está definida, usa `cierrePracticaVerano`. */
+  cierrePracticasVerano?: Record<string, CierrePracticaVerano>;
+  /** Si es true, los planes automáticos dejan los electivos profesionales para los últimos semestres (sin alargar el egreso). */
+  electivosAlFinal?: boolean;
   planFijado: PlanGuardado | null;
   prefs: Preferencias;
 }
@@ -159,7 +165,10 @@ export function estadoInicial(): PlannerState {
     alias: {},
     permanenciasUDP: [],
     modoPractica: "carga",
+    modoPracticas: {},
     cierrePracticaVerano: "antes_febrero",
+    cierrePracticasVerano: {},
+    electivosAlFinal: false,
     planFijado: null,
     prefs: {
       marcadoRapido: false,
@@ -259,7 +268,22 @@ export function normalizarEstado(raw: unknown): PlannerState {
     modoPractica: (["carga", "sobrecupo", "verano", "quitar"] as const).includes(r.modoPractica as never)
       ? (r.modoPractica as PlannerState["modoPractica"])
       : "carga",
+    modoPracticas: esObjeto(r.modoPracticas)
+      ? Object.fromEntries(
+          Object.entries(r.modoPracticas!).filter(
+            ([id, m]) => id.length > 0 && (["carga", "sobrecupo", "verano", "quitar"] as const).includes(m as never),
+          ),
+        ) as Record<string, ModoPractica>
+      : {},
     cierrePracticaVerano: r.cierrePracticaVerano === "febrero_o_despues" ? "febrero_o_despues" : "antes_febrero",
+    cierrePracticasVerano: esObjeto(r.cierrePracticasVerano)
+      ? Object.fromEntries(
+          Object.entries(r.cierrePracticasVerano!).filter(
+            ([id, c]) => id.length > 0 && (c === "antes_febrero" || c === "febrero_o_despues"),
+          ),
+        ) as Record<string, CierrePracticaVerano>
+      : {},
+    electivosAlFinal: r.electivosAlFinal === true,
     // Sin ErrorBoundary: un plan corrupto en un respaldo rompería Inicio y Planificación en cada carga.
     planFijado: planValido(r.planFijado) ? r.planFijado : null,
     prefs: {

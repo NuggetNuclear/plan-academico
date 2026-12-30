@@ -34,10 +34,13 @@ import {
   situacionSemestreUDP,
   type RamoEnCurso,
 } from "../core/academic";
-import { fechaEgreso, REGLAMENTO_UDP, rutaCritica } from "../core/curriculum";
+import { fechaEgreso, fechaReferenciaPlan, REGLAMENTO_UDP, rutaCritica } from "../core/curriculum";
 import { fmtNota, fmtPct, LOCALE, plural } from "../core/format";
 import {
   analizarImpactoCurso,
+  cierrePracticaVeranoDe,
+  cumpleRequisitoSobrecarga,
+  deudaPracticaEnPlan,
   esPracticaSobrecupo,
   generarPlanCram,
   generarPlanMegaCram,
@@ -46,12 +49,14 @@ import {
   intentosFallidosProyectados,
   intercambiar,
   maxCreditos,
+  modoPracticaDe,
   motivoBloqueoMovimiento,
   moverRamo,
   nuevoSemestreNumero,
   planCoincide,
   puedeMoverRamo,
   reprobadosEfectivosCurso,
+  semestresAptoSobrecarga,
   type AuditoriaPlanGuardado,
   type ModoPlan,
   type Plan,
@@ -65,7 +70,7 @@ import { abrirImpresion, escaparHTML } from "../lib/imprimir";
 import { useApp, useCtx } from "../store/app";
 import { confirmar, toast, useUI } from "../store/ui";
 import { OpcionMenu, Popover } from "../ui/overlays";
-import { Aviso, Boton, Insignia, Tarjeta, cx } from "../ui/primitives";
+import { Aviso, Boton, Insignia, Interruptor, Tarjeta, cx } from "../ui/primitives";
 import { TutorialGuia, type PasoTutorial } from "../ui/TutorialGuia";
 import { letrasCausal } from "./riesgoCausal";
 import { TableroSemestres, type InfoArrastreDestino } from "./plan/TableroSemestres";
@@ -164,10 +169,14 @@ function SelectorModoPlan({
     {
       id: "mega-cram",
       titulo: "Máxima velocidad",
-      subtitulo: "MEGA CRAM · sobrecarga y ramos condicionales",
+      subtitulo: cumpleRequisitoSobrecarga(ctx)
+        ? "MEGA CRAM · sobrecarga habilitada y ramos condicionales"
+        : "MEGA CRAM · ramos condicionales (sobrecarga bloqueada)",
       plan: planMega,
       icono: Flame,
-      etiquetaTope: `${REGLAMENTO_UDP.maxCreditosSobrecarga} cr · Sobrecarga + Condicional`,
+      etiquetaTope: cumpleRequisitoSobrecarga(ctx)
+        ? `${REGLAMENTO_UDP.maxCreditosSobrecarga} cr · Sobrecarga + Condicional`
+        : `${REGLAMENTO_UDP.maxCreditosRegular} cr · Sobrecarga req. ${REGLAMENTO_UDP.minSemestresParaSobrecarga} sem. al tope (${semestresAptoSobrecarga(ctx)}/${REGLAMENTO_UDP.minSemestresParaSobrecarga})`,
       acento: "border-danger bg-danger-soft/55",
     },
   ];
@@ -246,7 +255,9 @@ function ResumenPalancas({ plan, topeActivo }: { plan: Plan; topeActivo: number 
           {palancas.length > 0 ? `Trámites y reglas del modo (${palancas.length})` : "Reglas reglamentarias de este modo"}
           <span className="font-normal text-fg-2">
             {esMega
-              ? ` · hasta ${topeActivo} cr/sem con sobrecarga y solicitudes EIT / UDP`
+              ? topeActivo > REGLAMENTO_UDP.maxCreditosRegular
+                ? ` · hasta ${topeActivo} cr/sem con sobrecarga y solicitudes EIT / UDP`
+                : ` · hasta ${topeActivo} cr/sem (sobrecarga bloqueada hasta cumplir ${REGLAMENTO_UDP.minSemestresParaSobrecarga} sem. al tope con buen rendimiento)`
               : ` · hasta ${topeActivo} cr/sem sin sobrecarga ni levantamientos`}
           </span>
         </span>
@@ -255,7 +266,9 @@ function ResumenPalancas({ plan, topeActivo }: { plan: Plan; topeActivo: number 
       <div className="space-y-2.5 px-4 pb-4 sm:px-5">
         <p className="text-[12.5px] leading-relaxed text-fg-2">
           {esMega
-            ? `Tope con sobrecarga reglamentaria: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · requiere solicitud a Dirección de Escuela).`
+            ? topeActivo > REGLAMENTO_UDP.maxCreditosRegular
+              ? `Tope con sobrecarga reglamentaria: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · requiere solicitud a Dirección de Escuela).`
+              : `Sobrecarga académica bloqueada (tope ${topeActivo} cr/sem): hasta confirmar otra cosa, pedir sobrecupo requiere ${REGLAMENTO_UDP.minSemestresParaSobrecarga} semestres regulares al tope de créditos y con buen rendimiento (sin reprobados y promedio ≥ 4,5).`
             : `Tope reglamentario estándar: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · sin sobrecarga ni levantamientos).`}
         </p>
         {palancas.length > 0 && (
@@ -683,10 +696,20 @@ export function Planificacion() {
   const [destinoHover, setDestinoHover] = useState<number | null>(null);
   const anclaMover = useRef<HTMLElement | null>(null);
 
+  const [editadosIntensivos, setEditadosIntensivos] = useState<
+    Partial<Record<"cram" | "mega-cram", { base: Plan; plan: Plan }>>
+  >({});
+
   const planNormalBase = planes[0] ?? null;
   const baseNormalSem = planNormalBase?.semestresRestantes;
-  const planCram = useMemo(() => generarPlanCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
-  const planMega = useMemo(() => generarPlanMegaCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
+  const planCramBase = useMemo(() => generarPlanCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
+  const planMegaBase = useMemo(() => generarPlanMegaCram(ctx, overrideActivo, baseNormalSem), [ctx, overrideActivo, baseNormalSem]);
+  const planCram =
+    planCramBase && editadosIntensivos.cram?.base === planCramBase ? editadosIntensivos.cram.plan : planCramBase;
+  const planMega =
+    planMegaBase && editadosIntensivos["mega-cram"]?.base === planMegaBase
+      ? editadosIntensivos["mega-cram"].plan
+      : planMegaBase;
 
   const cambiarModo = (m: ModoPlan) => {
     modoRecordado = m;
@@ -739,7 +762,11 @@ export function Planificacion() {
   }, [plan]);
 
   const esGuardado = !esIntensivo && viendo === "guardado";
-  const editable = !esGuardado && !esIntensivo && typeof viendo === "number";
+  const editable = !esGuardado && (esIntensivo || typeof viendo === "number");
+  const estaEditadoActivo = esIntensivo
+    ? (modoEstado === "cram" && !!planCramBase && editadosIntensivos.cram?.base === planCramBase) ||
+      (modoEstado === "mega-cram" && !!planMegaBase && editadosIntensivos["mega-cram"]?.base === planMegaBase)
+    : typeof viendo === "number" && editado(viendo);
   const topeActivo = plan?.topeCreditos ?? max;
   const setMax = (v: number) => mutar(null, ({ st }) => (st.maxCreditos = Math.max(5, Math.min(ctx.cur.maxCreditosSemestre, v))));
 
@@ -789,10 +816,12 @@ export function Planificacion() {
   }
 
   const { n: restantes, ultimo } = restantesDe(plan);
+  const tieneCursandoPlan = plan.semestres.some((s) => s.tipo === "cursando");
+  const hoyPlanRef = fechaReferenciaPlan(!tieneCursandoPlan);
   const futuros = plan.semestres.filter((s) => s.tipo !== "cursando");
   // Lo que «no cabe» nunca se presenta como algo para inscribir.
   const proximo = futuros.find((s) => s.tipo !== "overflow");
-  const yaGuardado = !esGuardado && !esIntensivo && planCoincide(plan, ctx.st.planFijado);
+  const yaGuardado = !esGuardado && planCoincide(plan, ctx.st.planFijado);
   const hayOverflow = plan.semestres.some((s) => s.tipo === "overflow");
   const nombrePlan = esIntensivo
     ? plan.etiqueta
@@ -802,11 +831,40 @@ export function Planificacion() {
         ? `Plan sugerido · ${plan.etiqueta}`
         : `Otra opción · ${plan.etiqueta}`;
 
+  const guardarCambioPlan = (nuevoPlan: Plan) => {
+    if (esIntensivo) {
+      const clave = modoEstado === "cram" ? "cram" : "mega-cram";
+      const base = modoEstado === "cram" ? planCramBase : planMegaBase;
+      if (base) setEditadosIntensivos((prev) => ({ ...prev, [clave]: { base, plan: nuevoPlan } }));
+    } else if (typeof viendo === "number") {
+      actualizarPlan(viendo, nuevoPlan);
+    }
+  };
+  const restaurarActivo = () => {
+    if (esIntensivo) {
+      const clave = modoEstado === "cram" ? "cram" : "mega-cram";
+      setEditadosIntensivos((prev) => {
+        const next = { ...prev };
+        delete next[clave];
+        return next;
+      });
+    } else if (typeof viendo === "number") {
+      restaurar(viendo);
+    }
+  };
   const aplicar = (ramoId: string, origen: number, destino: number) => {
-    if (!editable || typeof viendo !== "number") return;
+    if (!editable) return;
     if (puedeMoverRamo(ctx, plan, ramoId, origen, destino, overrideActivo)) {
-      actualizarPlan(viendo, moverRamo(ctx, plan, ramoId, origen, destino, overrideActivo));
-      toast(`${nombreRamo(ctx, ramoId)} pasó al semestre ${destino}`);
+      const nuevo = moverRamo(ctx, plan, ramoId, origen, destino, overrideActivo);
+      guardarCambioPlan(nuevo);
+      const ramoMovido = ctx.cur.map[ramoId];
+      const semDest = nuevo.semestres.find((s) => s.tipo === "futuro" && s.ramos.some((r) => r.id === ramoId));
+      const deuda = ramoMovido?.reglaPractica && semDest ? deudaPracticaEnPlan(ctx, nuevo, semDest, ramoMovido, overrideActivo) : [];
+      if (deuda.length > 0) {
+        toast(`${nombreRamo(ctx, ramoId)} pasó al semestre ${destino} · condicionada (en paralelo con ${listaNombres(ctx, deuda)})`);
+      } else {
+        toast(`${nombreRamo(ctx, ramoId)} pasó al semestre ${destino}`);
+      }
     } else toast(motivoBloqueoMovimiento(ctx, plan, ramoId, origen, destino, overrideActivo) ?? "No se puede mover ahí.", "error");
   };
   const abrirMover = (ramo: Ramo, origen: number, el: HTMLElement) => {
@@ -815,22 +873,32 @@ export function Planificacion() {
   };
 
   const estadoDestino = (destinoNumero: number): InfoArrastreDestino | null => {
-    if (!arrastrando || arrastrando.origen === destinoNumero) return null;
+    if (!arrastrando) return null;
+    const esDesdeVerano = plan.semestres.some(
+      (s) => s.tipo === "verano" && s.numero === arrastrando.origen && s.ramos.some((r) => r.id === arrastrando.ramo.id),
+    );
+    if (!esDesdeVerano && arrastrando.origen === destinoNumero) return null;
     const valido = puedeMoverRamo(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
     const motivo = valido ? null : motivoBloqueoMovimiento(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
     const destSem = plan.semestres.find((s) => s.tipo === "futuro" && s.numero === destinoNumero);
-    const cargaExtra = esPracticaSobrecupo(ctx, arrastrando.ramo) ? 0 : arrastrando.ramo.creditos;
+    const cargaExtra = (esIntensivo ? !!arrastrando.ramo.reglaPractica : esPracticaSobrecupo(ctx, arrastrando.ramo))
+      ? 0
+      : arrastrando.ramo.creditos;
     return {
       valido,
       motivo,
       creditosProyectados: (destSem?.creditos ?? 0) + cargaExtra,
-      maxCreditos: max,
+      maxCreditos: topeActivo,
       esHover: destinoHover === destinoNumero,
     };
   };
 
   const manejarDragOverSemestre = (e: React.DragEvent, destinoNumero: number) => {
-    if (!editable || !arrastrando || arrastrando.origen === destinoNumero) return;
+    if (!editable || !arrastrando) return;
+    const esDesdeVerano = plan.semestres.some(
+      (s) => s.tipo === "verano" && s.numero === arrastrando.origen && s.ramos.some((r) => r.id === arrastrando.ramo.id),
+    );
+    if (!esDesdeVerano && arrastrando.origen === destinoNumero) return;
     e.preventDefault();
     const valido = puedeMoverRamo(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
     e.dataTransfer.dropEffect = valido ? "move" : "none";
@@ -856,12 +924,20 @@ export function Planificacion() {
     }
     setArrastrando(null);
     setDestinoHover(null);
-    if (payload && payload.origen !== destinoNumero) {
-      aplicar(payload.ramoId, payload.origen, destinoNumero);
+    if (payload) {
+      const esDesdeVerano = plan.semestres.some(
+        (s) => s.tipo === "verano" && s.numero === payload!.origen && s.ramos.some((r) => r.id === payload!.ramoId),
+      );
+      if (esDesdeVerano || payload.origen !== destinoNumero) {
+        aplicar(payload.ramoId, payload.origen, destinoNumero);
+      }
     }
   };
 
-  const semestresFuturosPlan = plan.semestres.filter((s) => s.tipo === "futuro" && s.numero !== mover?.origen);
+  const moverEsDesdeVerano = !!mover && plan.semestres.some(
+    (s) => s.tipo === "verano" && s.numero === mover.origen && s.ramos.some((r) => r.id === mover.ramo.id),
+  );
+  const semestresFuturosPlan = plan.semestres.filter((s) => s.tipo === "futuro" && (moverEsDesdeVerano || s.numero !== mover?.origen));
   const destinos = mover
     ? semestresFuturosPlan.filter((s) => puedeMoverRamo(ctx, plan, mover.ramo.id, mover.origen, s.numero, overrideActivo))
     : [];
@@ -902,18 +978,27 @@ export function Planificacion() {
       .filter((o) => o.v !== viendo),
   ];
 
-  const cierreVerano: CierrePracticaVerano = ctx.st.cierrePracticaVerano ?? "antes_febrero";
-  const tienePracticaVeranoPlan =
-    ctx.st.modoPractica === "verano" ||
-    esIntensivo ||
-    plan.semestres.some((s) => s.tipo === "verano" && s.ramos.some((r) => r.id === "CIT-4000"));
-  const mostrarPreguntaCierreVerano =
-    !!ctx.cur.map["CIT-2206"] &&
-    pendientesSet.has("CIT-2206") &&
-    (pendientesSet.has("CIT-4000") || plan.semestres.some((s) => s.tipo === "verano" && s.ramos.some((r) => r.id === "CIT-4000"))) &&
-    tienePracticaVeranoPlan;
-  const setCierreVerano = (v: CierrePracticaVerano) =>
-    mutar("Término de práctica de verano", ({ st }) => (st.cierrePracticaVerano = v));
+  // Prácticas pendientes que están en verano (de forma independiente cada una) o ubicadas en verano en el plan actual.
+  const practicasVeranoConDependientes = practicas.filter((p) => {
+    const enVeranoPlan = plan.semestres.some((s) => s.tipo === "verano" && s.ramos.some((r) => r.id === p.id));
+    const configuradaVerano = modoPracticaDe(ctx.st, p.id) === "verano" || esIntensivo;
+    if (!enVeranoPlan && !configuradaVerano) return false;
+    const dependientes = (ctx.cur.desbloquea[p.id] ?? []).filter((d) => pendientesSet.has(d));
+    return dependientes.length > 0 || enVeranoPlan;
+  });
+  const electivosAlFinal = Boolean(ctx.st.electivosAlFinal);
+  const toggleElectivosAlFinal = (v: boolean) =>
+    mutar("Electivos al final", ({ st }) => {
+      st.electivosAlFinal = v;
+    });
+  const setModoPractica = (practicaId: string, v: ModoPractica) =>
+    mutar(`Modo de ${nombreRamo(ctx, practicaId)}`, ({ st }) => {
+      st.modoPracticas = { ...(st.modoPracticas ?? {}), [practicaId]: v };
+    });
+  const setCierreVerano = (practicaId: string, v: CierrePracticaVerano) =>
+    mutar(`Término de ${nombreRamo(ctx, practicaId)}`, ({ st }) => {
+      st.cierrePracticasVerano = { ...(st.cierrePracticasVerano ?? {}), [practicaId]: v };
+    });
 
   const boton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-bold transition-colors";
   const ahorrados = plan.semestresAhorrados ?? 0;
@@ -960,7 +1045,7 @@ export function Planificacion() {
           )}
         </div>
         <h2 id="plan-titulo" aria-live="polite" className="mt-3 text-[22px] leading-[1.15] font-extrabold tracking-[-0.03em] break-words text-balance sm:text-[30px]">
-          {ultimo !== null ? <>Terminas la carrera el {fechaEgreso(ctx.st.semestreActual, ultimo, ctx.st.congelaciones)}</> : "No te quedan ramos por planificar"}
+          {ultimo !== null ? <>Terminas la carrera el {fechaEgreso(ctx.st.semestreActual, ultimo, ctx.st.congelaciones, hoyPlanRef)}</> : "No te quedan ramos por planificar"}
         </h2>
         <p className="mt-1.5 max-w-2xl text-[14.5px] font-medium text-white/85">
           Te {restantes === 1 ? "queda" : "quedan"} {plural(restantes, "semestre")}, tomando unos {plan.creditosPorSemestre} créditos por semestre (máx. {plan.creditosMaximos} cr).
@@ -983,7 +1068,6 @@ export function Planificacion() {
         )}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!esGuardado &&
-            !esIntensivo &&
             (yaGuardado ? (
               <span className={cx(boton, "bg-white/[0.16]")}>
                 <Check className="size-4" /> Es tu plan guardado
@@ -994,6 +1078,7 @@ export function Planificacion() {
                 className={cx(boton, "bg-white text-[#3a28c4] shadow-[0_6px_20px_-6px_rgb(0_0_0/0.35)] hover:-translate-y-px")}
                 onClick={() => {
                   mutar("Guardar plan", (c) => (c.st.planFijado = guardarPlan(c, plan)));
+                  if (esIntensivo) cambiarModo("normal");
                   ver("guardado");
                   toast("Plan guardado. Lo verás aquí y en Inicio.");
                 }}
@@ -1001,7 +1086,7 @@ export function Planificacion() {
                 <Bookmark className="size-4" /> Guardar este plan
               </button>
             ))}
-          {!esGuardado && !esIntensivo && (
+          {!esGuardado && (
             <button
               type="button"
               aria-pressed={editando}
@@ -1014,8 +1099,8 @@ export function Planificacion() {
               {editando ? <Check className="size-4" /> : <PenLine className="size-4" />} {editando ? "Listo" : "Cambiar ramos de semestre"}
             </button>
           )}
-          {!esGuardado && !esIntensivo && typeof viendo === "number" && editado(viendo) && (
-            <button type="button" className={cx(boton, "bg-white/[0.16] hover:bg-white/25")} onClick={() => restaurar(viendo)}>
+          {!esGuardado && estaEditadoActivo && (
+            <button type="button" className={cx(boton, "bg-white/[0.16] hover:bg-white/25")} onClick={restaurarActivo}>
               <RotateCcw className="size-4" /> Deshacer mis cambios
             </button>
           )}
@@ -1112,64 +1197,85 @@ export function Planificacion() {
         onMover={abrirMover}
         onMoverDirecto={aplicar}
         onActivarEdicion={() => setEditando(true)}
+        electivosAlFinal={electivosAlFinal}
+        onToggleElectivosAlFinal={toggleElectivosAlFinal}
       />
 
       {esIntensivo && <ResumenPalancas plan={plan} topeActivo={topeActivo} />}
 
-      {mostrarPreguntaCierreVerano && (
+      {practicasVeranoConDependientes.length > 0 && (
         <details className="card group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden sm:px-5">
             <Sun aria-hidden="true" className="size-4 shrink-0 text-warn" />
             <span className="min-w-0 flex-1">
-              Práctica de verano:{" "}
+              {practicasVeranoConDependientes.length === 1 ? "Práctica de verano: " : "Prácticas de verano: "}
               <span className="font-normal text-fg-2">
-                {cierreVerano === "antes_febrero" ? "término dentro de febrero (informe ≤ 1 mar)" : "término después de febrero"}
+                {practicasVeranoConDependientes
+                  .map((p) => {
+                    const c = cierrePracticaVeranoDe(ctx.st, p.id);
+                    return `${nombreRamo(ctx, p.id)} (${c === "antes_febrero" ? "≤ 1 mar" : "después de feb"})`;
+                  })
+                  .join(" · ")}
               </span>
             </span>
             <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
           </summary>
-          <div className="space-y-3 px-4 pb-4 sm:px-5">
-            <p className="text-[12.5px] leading-relaxed text-fg-2">
-              {cierreVerano === "antes_febrero" ? (
-                <>
-                  Terminar <strong>dentro de febrero</strong> (informe enviado a más tardar el <strong>1 de marzo</strong> y práctica aprobada, sin deuda) habilita <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) en el semestre inmediatamente siguiente.{" "}
-                  <strong>No aplica con Práctica I condicional.</strong>
-                </>
-              ) : (
-                <>
-                  Terminar <strong>después de febrero</strong> (sin informe al 1 de marzo) desplaza <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) al semestre posterior.{" "}
-                  <strong>Tampoco se puede tomar con Práctica I condicional.</strong>
-                </>
-              )}
-            </p>
-            <div
-              role="group"
-              aria-label="¿Cuándo terminas la práctica de verano?"
-              className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-surface-2 p-1 sm:rounded-full"
-            >
-              <button
-                type="button"
-                aria-pressed={cierreVerano === "antes_febrero"}
-                onClick={() => setCierreVerano("antes_febrero")}
-                className={cx(
-                  "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
-                  cierreVerano === "antes_febrero" ? "bg-accent text-accent-fg shadow-soft" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                Dentro de febrero (informe ≤ 1 mar)
-              </button>
-              <button
-                type="button"
-                aria-pressed={cierreVerano === "febrero_o_despues"}
-                onClick={() => setCierreVerano("febrero_o_despues")}
-                className={cx(
-                  "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
-                  cierreVerano === "febrero_o_despues" ? "bg-warn text-white shadow-soft" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                Después de febrero
-              </button>
-            </div>
+          <div className="space-y-4 px-4 pb-4 sm:px-5">
+            {practicasVeranoConDependientes.map((p) => {
+              const cierre = cierrePracticaVeranoDe(ctx.st, p.id);
+              const dependientes = (ctx.cur.desbloquea[p.id] ?? []).filter((d) => pendientesSet.has(d));
+              return (
+                <div key={p.id} className="space-y-2 rounded-2xl bg-surface-2/60 p-3.5">
+                  <p className="text-[13px] font-bold text-fg">{nombreRamo(ctx, p.id)}</p>
+                  <p className="text-[12.5px] leading-relaxed text-fg-2">
+                    {dependientes.length > 0 ? (
+                      cierre === "antes_febrero" ? (
+                        <>
+                          Terminar <strong>dentro de febrero</strong> (informe enviado a más tardar el <strong>1 de marzo</strong> y práctica aprobada, sin deuda) habilita{" "}
+                          <strong>{listaNombres(ctx, dependientes)}</strong> en el semestre inmediatamente siguiente.{" "}
+                          <strong>No aplica con práctica condicional.</strong>
+                        </>
+                      ) : (
+                        <>
+                          Terminar <strong>después de febrero</strong> (sin informe al 1 de marzo) bloquea{" "}
+                          <strong>{listaNombres(ctx, dependientes)}</strong> en el semestre siguiente y lo desplaza al semestre posterior.
+                        </>
+                      )
+                    ) : (
+                      <>Indica si entregas el informe antes del 1 de marzo (dentro de febrero) o después.</>
+                    )}
+                  </p>
+                  <div
+                    role="group"
+                    aria-label={`¿Cuándo terminas ${nombreRamo(ctx, p.id)} en verano?`}
+                    className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-surface p-1 sm:rounded-full"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={cierre === "antes_febrero"}
+                      onClick={() => setCierreVerano(p.id, "antes_febrero")}
+                      className={cx(
+                        "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                        cierre === "antes_febrero" ? "bg-accent text-accent-fg shadow-soft" : "text-fg-2 hover:text-fg",
+                      )}
+                    >
+                      Dentro de febrero (informe ≤ 1 mar)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={cierre === "febrero_o_despues"}
+                      onClick={() => setCierreVerano(p.id, "febrero_o_despues")}
+                      className={cx(
+                        "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                        cierre === "febrero_o_despues" ? "bg-warn text-white shadow-soft" : "text-fg-2 hover:text-fg",
+                      )}
+                    >
+                      Después de febrero
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
             <p className="text-[11px] text-fg-3">
               Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).
             </p>
@@ -1189,7 +1295,7 @@ export function Planificacion() {
                 key={sw.ramo1 + sw.ramo2}
                 type="button"
                 onClick={() => {
-                  actualizarPlan(viendo as number, intercambiar(ctx, plan, sw, overrideActivo));
+                  guardarCambioPlan(intercambiar(ctx, plan, sw, overrideActivo));
                   toast(`${nombreRamo(ctx, sw.ramo1)} y ${nombreRamo(ctx, sw.ramo2)} cambiaron de semestre`);
                 }}
                 className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-left text-[12.5px] transition-colors hover:bg-accent-soft"
@@ -1219,7 +1325,7 @@ export function Planificacion() {
                   <p className="text-[12.5px] text-fg-2">
                     {o.detalle}
                     {o.credProm > 0 && <> Promedio {o.credProm} cr/sem (máx. {o.credMax} cr).</>}
-                    {o.fin !== null && <> Terminas el {fechaEgreso(ctx.st.semestreActual, o.fin, ctx.st.congelaciones)}.</>}
+                    {o.fin !== null && <> Terminas el {fechaEgreso(ctx.st.semestreActual, o.fin, ctx.st.congelaciones, hoyPlanRef)}.</>}
                   </p>
                 </div>
                 <Boton tamano="sm" variante="suave" icono={<ArrowRight className="size-4" />} onClick={() => ver(o.v)}>
@@ -1238,17 +1344,37 @@ export function Planificacion() {
           <ChevronDown aria-hidden="true" className="ml-auto size-4 text-fg-3 transition-transform group-open:rotate-180" />
         </summary>
         <div className="space-y-4 px-4 pb-4">
+          <Interruptor
+            checked={electivosAlFinal}
+            onChange={toggleElectivosAlFinal}
+            etiqueta="Dejar electivos para más tarde"
+            descripcion="En los planes automáticos (Normal, Acelerado y MEGA CRAM), pospone los electivos profesionales para los últimos semestres sin alargar tu egreso."
+          />
           {practicas.length > 0 && (
-            <div className="max-w-sm">
-              <label className="label" htmlFor="modo-practica">
-                <Briefcase className="mr-1 inline size-3.5" /> ¿Cuándo hacer la práctica profesional?
-              </label>
-              <select id="modo-practica" className="input" value={ctx.st.modoPractica} onChange={(e) => mutar("Modo de práctica", ({ st }) => (st.modoPractica = e.target.value as ModoPractica))}>
-                <option value="carga">Dentro de los créditos del semestre</option>
-                <option value="sobrecupo">Contigua durante el semestre (paralelo a la U, sobrecupo 0 cr)</option>
-                <option value="verano">En {verano.toLowerCase()} (Ene–Feb, solo tras 2.º semestre)</option>
-                <option value="quitar">No planificarla</option>
-              </select>
+            <div className="space-y-3">
+              <p className="flex items-center gap-1.5 text-[13px] font-bold text-fg">
+                <Briefcase className="size-3.5 text-fg-3" /> ¿Cuándo hacer cada práctica?
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {practicas.map((p) => (
+                  <div key={p.id} className="min-w-0">
+                    <label className="label" htmlFor={`modo-practica-${p.id}`}>
+                      {nombreRamo(ctx, p.id)} <span className="font-mono text-[11px] text-fg-3">({siglaRamo(ctx, p.id)})</span>
+                    </label>
+                    <select
+                      id={`modo-practica-${p.id}`}
+                      className="input"
+                      value={modoPracticaDe(ctx.st, p.id)}
+                      onChange={(e) => setModoPractica(p.id, e.target.value as ModoPractica)}
+                    >
+                      <option value="carga">Dentro de los créditos del semestre</option>
+                      <option value="sobrecupo">Contigua durante el semestre (sobrecupo 0 cr)</option>
+                      <option value="verano">En {verano.toLowerCase()} (Ene–Feb, solo tras 2.º semestre)</option>
+                      <option value="quitar">No planificarla</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           {critica.length > 1 && (
@@ -1278,7 +1404,7 @@ export function Planificacion() {
           <p className="px-2.5 py-2 text-[12.5px] text-fg-2">No hay otro semestre donde quepa y cumpla requisitos.</p>
         )}
         {destinos.map((s) => {
-          const cargaExtra = mover && esPracticaSobrecupo(ctx, mover.ramo) ? 0 : (mover?.ramo.creditos ?? 0);
+          const cargaExtra = mover && (esIntensivo ? !!mover.ramo.reglaPractica : esPracticaSobrecupo(ctx, mover.ramo)) ? 0 : (mover?.ramo.creditos ?? 0);
           return (
             <OpcionMenu
               key={s.numero}
@@ -1286,7 +1412,7 @@ export function Planificacion() {
                 aplicar(mover!.ramo.id, mover!.origen, s.numero);
                 setMover(null);
               }}
-              descripcion={`Quedaría en ${s.creditos + cargaExtra} de ${max} créditos`}
+              descripcion={`Quedaría en ${s.creditos + cargaExtra} de ${topeActivo} créditos`}
             >
               Semestre {s.numero}
             </OpcionMenu>

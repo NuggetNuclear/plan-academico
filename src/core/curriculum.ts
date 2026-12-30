@@ -12,6 +12,7 @@ import type { MallaDef, Ramo, RamoDef } from "./types";
 export const REGLAMENTO_UDP = {
   maxCreditosRegular: 36,
   maxCreditosSobrecarga: 42,
+  minSemestresParaSobrecarga: 2,
   maxCursosVeranoDEGE: 1,
   maxCondicionalesPorSemestre: 1,
   maxCondicionalesTotal: 3,
@@ -173,6 +174,18 @@ export function evaluarReglaTitulacion(
 export function semestreCalendario(semestreAcademico: number, congelaciones: Congelacion[]): number {
   const s = Math.max(1, Math.trunc(semestreAcademico || 1));
   return s + congelaciones.filter((c) => c.desde <= s).reduce((t, c) => t + c.duracion, 0);
+}
+
+/**
+ * Fecha de referencia para etiquetar y planificar semestres cuando ya terminó el 2.º semestre
+ * (diciembre sin ramos en curso): proyecta el próximo semestre como 1.er semestre del año siguiente
+ * y se promueve automáticamente a semestre en curso el 1 de marzo.
+ */
+export function fechaReferenciaPlan(sinRamosEnCurso: boolean, hoy = new Date()): Date {
+  if (sinRamosEnCurso && hoy.getMonth() === 11) {
+    return new Date(hoy.getFullYear() + 1, 0, 1);
+  }
+  return hoy;
 }
 
 /** Devuelve `{ anio, periodo }` (1 = 1.er sem. Mar–Jul, 2 = 2.º sem. Ago–Dic) de un semestre académico. */

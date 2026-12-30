@@ -1,7 +1,7 @@
-import { aprobadosSet, idsReprobandoCurso, listaNombres, nombreRamo, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
-import { cumpleRequisitos, evaluarReglaPractica, profundidades, REGLAMENTO_UDP, tieneVeranoDespues, type Curriculum } from "./curriculum";
+import { aprobadosSet, creditosEntrada, idsReprobandoCurso, listaNombres, nombreRamo, notaEntrada, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
+import { cumpleRequisitos, evaluarReglaPractica, evaluarReglaTitulacion, fechaReferenciaPlan, profundidades, REGLAMENTO_UDP, tieneVeranoDespues, type Curriculum } from "./curriculum";
 import { plural } from "./format";
-import type { PlanGuardado, TipoSemestrePlan } from "./state";
+import type { CierrePracticaVerano, ModoPractica, PlanGuardado, PlannerState, TipoSemestrePlan } from "./state";
 import type { Ramo } from "./types";
 
 export type ModoPlan = "normal" | "cram" | "mega-cram";
@@ -105,12 +105,27 @@ type Flex = "flex_last" | "flex_first" | "ingles_first";
 type Curva = "pareja" | "equilibrada" | "creciente" | "decreciente" | "recuperacion";
 
 const esFlexible = (r: Ramo) => r.tipo === "CFG" || r.tipo === "TIN";
+const esElectivo = (r: Ramo) => r.area === "ELE" || /electivo/i.test(r.nombre);
 const esIngles = (cur: Curriculum, r: Ramo) => (cur.malla.nivelesIngles ?? []).includes(r.id);
 
-export const esPracticaSobrecupo = (ctx: Ctx, r: Ramo) => !!r.reglaPractica && ctx.st.modoPractica === "sobrecupo";
+/** Modo configurado para una práctica específica (cae al modo global `modoPractica` si no tiene override). */
+export function modoPracticaDe(st: PlannerState, id: string): ModoPractica {
+  return st.modoPracticas?.[id] ?? st.modoPractica;
+}
 
-function creditosCarga(ctx: Ctx, lista: Ramo[]): number {
-  return lista.reduce((s, r) => s + (esPracticaSobrecupo(ctx, r) ? 0 : r.creditos), 0);
+/** Fecha de término configurada para una práctica de verano específica (cae a `cierrePracticaVerano`). */
+export function cierrePracticaVeranoDe(st: PlannerState, id: string): CierrePracticaVerano {
+  return st.cierrePracticasVerano?.[id] ?? st.cierrePracticaVerano ?? "antes_febrero";
+}
+
+export const esPracticaSobrecupo = (ctx: Ctx, r: Ramo) => {
+  if (!r.reglaPractica) return false;
+  const m = modoPracticaDe(ctx.st, r.id);
+  return m === "sobrecupo" || m === "verano";
+};
+
+function creditosCarga(ctx: Ctx, lista: Ramo[], esIntensivo = false): number {
+  return lista.reduce((s, r) => s + (esIntensivo ? (r.reglaPractica ? 0 : r.creditos) : esPracticaSobrecupo(ctx, r) ? 0 : r.creditos), 0);
 }
 
 export function creditosSobrecupo(ctx: Ctx, lista: Ramo[]): number {
@@ -205,7 +220,6 @@ function generarPlan(
   const map = cur.map;
   const semestres: SemestrePlan[] = [];
   let numSem = st.semestreActual + 1;
-  const modo = st.modoPractica;
   const pendientes = idsPendientes(ctx, reprobadosOverride);
   const fallos = intentosFallidosProyectados(ctx, reprobadosOverride);
   const repCurso = reprobadosEfectivosCurso(ctx, reprobadosOverride);
@@ -214,18 +228,20 @@ function generarPlan(
   if (actuales.length > 0) semestres.push({ numero: st.semestreActual, ramos: actuales, creditos: creditosCarga(ctx, actuales), tipo: "cursando" });
   // Si aún no inscribes ramos este semestre, el plan parte desde el semestre actual.
   else numSem = st.semestreActual;
+  const hoyRef = fechaReferenciaPlan(actuales.length === 0, hoy);
 
   const completados = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
 
-  if (modo === "quitar") {
-    [...pendientes].forEach((id) => {
-      if (!map[id]?.reglaPractica) return;
+  [...pendientes].forEach((id) => {
+    if (!map[id]?.reglaPractica) return;
+    if (modoPracticaDe(st, id) === "quitar") {
       pendientes.delete(id);
       completados.add(id);
-    });
-  }
-  const practicasVerano = new Set(modo === "verano" ? [...pendientes].filter((id) => map[id]?.reglaPractica) : []);
-  const cierreTardioVerano = st.cierrePracticaVerano === "febrero_o_despues";
+    }
+  });
+  const practicasVerano = new Set(
+    [...pendientes].filter((id) => !!map[id]?.reglaPractica && modoPracticaDe(st, id) === "verano"),
+  );
   const habilitadoDesde = new Map<string, number>();
   const reqDisponible = (reqId: string, sem: number) =>
     completados.has(reqId) && sem >= (habilitadoDesde.get(reqId) ?? 0);
@@ -233,25 +249,29 @@ function generarPlan(
 
   const ubicarPracticasVerano = (numeroPrevio: number) => {
     // Solo existe temporada de verano (Ene–Feb) después de un 2.º semestre calendario, nunca en vacaciones de invierno.
-    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoy)) return;
+    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoyRef)) return;
     practicasVerano.forEach((id) => {
       if (!pendientes.has(id)) return;
       const ramo = map[id];
       const ev = evaluarReglaPractica(ramo, completados);
-      if (!ev.ok || ev.deuda.some((d) => practicasVerano.has(d))) return;
+      // En verano no se dictan ramos regulares en paralelo: solo prácticas sin deuda pendiente.
+      if (!ev.ok || ev.deuda.length > 0) return;
       const palancas: PalancaPlan[] = [];
-      if (id === "CIT-4000" && (cierreTardioVerano || ev.deuda.length > 0)) {
-        habilitadoDesde.set("CIT-4000", numeroPrevio + 2);
-        const dependientes = (cur.desbloquea["CIT-4000"] ?? []).filter((d) => pendientes.has(d));
+      const cierreTardio = cierrePracticaVeranoDe(st, id) === "febrero_o_despues";
+      if (cierreTardio || ev.deuda.length > 0) {
+        habilitadoDesde.set(id, numeroPrevio + 2);
+        const dependientes = (cur.desbloquea[id] ?? []).filter((d) => pendientes.has(d));
         if (dependientes.length > 0) {
           const porDeuda = ev.deuda.length > 0;
           palancas.push({
             tipo: "practica-verano-tardia",
-            etiqueta: porDeuda ? "Práctica I condicional · pospone CIT-2206" : "Cierre después de febrero",
+            etiqueta: porDeuda
+              ? `Práctica condicional · pospone dependientes`
+              : "Cierre después de febrero",
             detalle: porDeuda
               ? `Con ${nombreRamo(ctx, id)} condicional (con ramo adeudado) no se puede tomar ${listaNombres(ctx, dependientes)} al semestre siguiente; se pospone al semestre ${numeroPrevio + 2}.`
               : `Como ${nombreRamo(ctx, id)} termina después de febrero (sin informe ≤ 1 mar), ${listaNombres(ctx, dependientes)} se pospone al semestre ${numeroPrevio + 2}.`,
-            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): CIT-2206 solo se habilita al semestre inmediato si Práctica I termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
+            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): los ramos que dependen de una práctica de verano solo se habilitan al semestre inmediato si la práctica termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
             semestre: numeroPrevio,
             ramoId: id,
             relacionados: dependientes,
@@ -358,7 +378,8 @@ function generarPlan(
         (cur.peso[b.id] || 0) - (cur.peso[a.id] || 0) ||
         a.semestre - b.semestre,
     );
-    ordenarPorEstrategia(cur, resto, estrategia, flex, profundidad);
+    const electivosAlFinal = Boolean(st.electivosAlFinal);
+    ordenarPorEstrategia(cur, resto, estrategia, flex, profundidad, electivosAlFinal);
 
     const semRamos: Ramo[] = [];
     const idsSem = new Set<string>();
@@ -404,11 +425,42 @@ function generarPlan(
       for (const r of criticos) if (!lleno(r)) intentarAgregar(r, topeCredDuro);
       for (const r of repetidos) if (!lleno(r)) intentarAgregar(r, objetivoCred);
     }
-    for (const r of resto) if (!lleno(r)) intentarAgregar(r, objetivoCred);
+    // Cuántos semestres de ramos obligatorios (no electivos ni titulación) quedan después de este.
+    const quedanObligatorios = [...pendientes].some((id) => {
+      if (idsSem.has(id)) return false;
+      const rm = map[id];
+      return !!rm && !esElectivo(rm) && !rm.viasTitulacion?.length && !rm.reglaPractica;
+    });
+    for (const r of resto) {
+      if (lleno(r)) continue;
+      // Si el usuario prefiere dejar electivos para más tarde, solo posponlos mientras queden semestres con ramos obligatorios
+      // y todos los créditos restantes quepan en ellos sin sumar semestres extra.
+      if (electivosAlFinal && esElectivo(r) && semRamos.length > 0 && quedanObligatorios && restantes > 1) {
+        const credRestantesTrasSem = credPend - credSem;
+        const capacidadFutura = (restantes - 1) * maxCred;
+        if (credRestantesTrasSem <= capacidadFutura) continue;
+      }
+      intentarAgregar(r, objetivoCred);
+    }
     if (semRamos.length === 0) for (const r of [...criticos, ...repetidos, ...resto]) if (intentarAgregar(r, maxCred)) break;
     if (semRamos.length === 0) {
       numSem++;
       continue;
+    }
+
+    // Regla EIT: Actividad de Titulación puede cursarse en paralelo con hasta maxPendientes ramos (prácticas aprobadas).
+    const tit = cur.ramos.find((r) => r.viasTitulacion?.length);
+    if (tit && pendientes.has(tit.id) && !idsSem.has(tit.id)) {
+      const evTit = evaluarReglaTitulacion(cur, completados);
+      if (
+        evTit.ok &&
+        evTit.faltan.every((id) => idsSem.has(id)) &&
+        credSem + tit.creditos <= topeCredDuro
+      ) {
+        semRamos.push(tit);
+        idsSem.add(tit.id);
+        credSem += tit.creditos;
+      }
     }
 
     semestres.push({ numero: numSem, ramos: semRamos, creditos: credSem, tipo: "futuro" });
@@ -457,9 +509,15 @@ function ordenarPorEstrategia(
   est: Estrategia,
   flex: Flex,
   profundidad?: Record<string, number>,
+  electivosAlFinal = false,
 ) {
   const peso = cur.peso;
   lista.sort((a, b) => {
+    if (electivosAlFinal) {
+      const ea = esElectivo(a) ? 1 : 0;
+      const eb = esElectivo(b) ? 1 : 0;
+      if (ea !== eb) return ea - eb;
+    }
     if (est === "critica" && profundidad) {
       const dp = (profundidad[b.id] || 0) - (profundidad[a.id] || 0);
       if (dp) return dp;
@@ -518,9 +576,10 @@ function resumirPlan(
   conIntercambios = true,
   reprobadosOverride?: ReadonlySet<string>,
 ): Plan {
+  const esIntensivo = plan.modo === "cram" || plan.modo === "mega-cram";
   const semestres = plan.semestres.filter((s) => s.ramos.length > 0);
   semestres.forEach((s) => {
-    s.creditos = s.tipo === "verano" ? s.ramos.reduce((t, r) => t + r.creditos, 0) : creditosCarga(ctx, s.ramos);
+    s.creditos = s.tipo === "verano" ? s.ramos.reduce((t, r) => t + r.creditos, 0) : creditosCarga(ctx, s.ramos, esIntensivo);
   });
   const futuros = semestres.filter((s) => s.tipo === "futuro");
   const tot = futuros.reduce((t, s) => t + s.creditos, 0);
@@ -641,7 +700,7 @@ export function analizarImpactoCurso(ctx: Ctx, reprobadosOverride?: ReadonlySet<
     if (!ctx.cur.map[id]) continue;
     const basePend = repActivos.has(id) ? pendientesActual : pendientesTodoOk;
     const bloqueaDirectos = (ctx.cur.desbloquea[id] ?? []).filter(
-      (h) => basePend.has(h) && !(ctx.st.modoPractica === "quitar" && ctx.cur.map[h]?.reglaPractica),
+      (h) => basePend.has(h) && !(ctx.cur.map[h]?.reglaPractica && modoPracticaDe(ctx.st, h) === "quitar"),
     );
     let semestresQueAhorraSalvarlo = 0;
     let semestresQueSumaReprobarlo = 0;
@@ -681,7 +740,9 @@ const ordenSem = (s: SemestrePlan) =>
 
 function baseCompletados(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Set<string> {
   const base = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
-  if (ctx.st.modoPractica === "quitar") ctx.cur.ramos.forEach((r) => r.reglaPractica && base.add(r.id));
+  ctx.cur.ramos.forEach((r) => {
+    if (r.reglaPractica && modoPracticaDe(ctx.st, r.id) === "quitar") base.add(r.id);
+  });
   return base;
 }
 
@@ -708,14 +769,54 @@ function planRespetaPracticas(ctx: Ctx, semestres: SemestrePlan[], reprobadosOve
   return true;
 }
 
+/** Igual que `cumpleRequisitos`, pero además permite Titulación en paralelo según `viasTitulacion` y condicionales en MEGA CRAM. */
+function cumpleRequisitosEnPlan(
+  cur: Curriculum,
+  ramo: Ramo,
+  antes: Set<string>,
+  mismo: Set<string>,
+  permitirCondicionales = false,
+): boolean {
+  if (cumpleRequisitos(ramo, antes, mismo)) return true;
+  if (ramo.viasTitulacion?.length) {
+    const ev = evaluarReglaTitulacion(cur, antes);
+    return ev.ok && ev.faltan.every((id) => mismo.has(id));
+  }
+  if (permitirCondicionales && !ramo.reglaPractica) {
+    return ramo.req.every((id) => antes.has(id) || (mismo.has(id) && !cur.map[id]?.reglaPractica));
+  }
+  return false;
+}
+
+interface OpcionesValidacionPlan {
+  maxCred?: number;
+  esIntensivo?: boolean;
+  permitirCondicionales?: boolean;
+}
+
+function opcionesDePlan(ctx: Ctx, plan: Plan): OpcionesValidacionPlan {
+  const esIntensivo = plan.modo === "cram" || plan.modo === "mega-cram";
+  return {
+    maxCred: plan.topeCreditos ?? maxCreditos(ctx),
+    esIntensivo,
+    permitirCondicionales: plan.modo === "mega-cram",
+  };
+}
+
 /** Valida créditos, prerrequisitos y reglas de práctica en todos los semestres futuros de un plan. */
-function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverride?: ReadonlySet<string>): boolean {
-  const mc = maxCreditos(ctx);
+function semestresValidos(
+  ctx: Ctx,
+  semestres: SemestrePlan[],
+  reprobadosOverride?: ReadonlySet<string>,
+  opts: OpcionesValidacionPlan = {},
+): boolean {
+  const mc = opts.maxCred ?? maxCreditos(ctx);
+  const esIntensivo = Boolean(opts.esIntensivo);
+  const permitirCondicionales = Boolean(opts.permitirCondicionales);
   for (const s of semestres) {
-    if (s.tipo === "futuro" && creditosCarga(ctx, s.ramos) > mc) return false;
+    if (s.tipo === "futuro" && creditosCarga(ctx, s.ramos, esIntensivo) > mc) return false;
   }
   const antes = baseCompletados(ctx, reprobadosOverride);
-  const cierreTardioVerano = ctx.st.cierrePracticaVerano === "febrero_o_despues";
   const habilitadoDesde = new Map<string, number>();
   const periodos = semestres.filter((s) => s.tipo === "futuro" || s.tipo === "verano").sort((a, b) => ordenSem(a) - ordenSem(b));
   for (let i = 0; i < periodos.length;) {
@@ -725,7 +826,7 @@ function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverrid
       const p = periodos[i++];
       const mismo = p.tipo === "futuro" ? new Set(p.ramos.map((r) => r.id)) : new Set<string>();
       for (const r of p.ramos) {
-        if (!cumpleRequisitos(r, antes, mismo)) return false;
+        if (!cumpleRequisitosEnPlan(ctx.cur, r, antes, mismo, permitirCondicionales)) return false;
         if (p.tipo === "futuro" && r.req.some((reqId) => p.numero < (habilitadoDesde.get(reqId) ?? 0))) return false;
       }
     }
@@ -733,8 +834,8 @@ function semestresValidos(ctx: Ctx, semestres: SemestrePlan[], reprobadosOverrid
       const p = periodos[j];
       p.ramos.forEach((r) => {
         antes.add(r.id);
-        if (cierreTardioVerano && p.tipo === "verano" && r.id === "CIT-4000") {
-          habilitadoDesde.set("CIT-4000", p.numero + 2);
+        if (p.tipo === "verano" && r.reglaPractica && cierrePracticaVeranoDe(ctx.st, r.id) === "febrero_o_despues") {
+          habilitadoDesde.set(r.id, p.numero + 2);
         }
       });
     }
@@ -753,7 +854,7 @@ function renumerarSemestres(ctx: Ctx, semestres: SemestrePlan[]): SemestrePlan[]
   const ordenados = semestres.filter((s) => s.ramos.length > 0).sort((a, b) => ordenSem(a) - ordenSem(b));
   const tieneCursando = ordenados.some((s) => s.tipo === "cursando");
   let proxFuturo = tieneCursando ? ctx.st.semestreActual + 1 : ctx.st.semestreActual;
-  let ultimoRegular = ctx.st.semestreActual;
+  let ultimoRegular = tieneCursando ? ctx.st.semestreActual : Math.max(1, ctx.st.semestreActual - 1);
   return ordenados.map((s) => {
     if (s.tipo === "cursando") {
       ultimoRegular = ctx.st.semestreActual;
@@ -772,12 +873,14 @@ function renumerarSemestres(ctx: Ctx, semestres: SemestrePlan[]): SemestrePlan[]
 }
 
 function simularMovimiento(ctx: Ctx, plan: Plan, ramoId: string, origen: number, destino: number): SemestrePlan[] | null {
-  if (origen === destino) return null;
   const ramo = ctx.cur.map[ramoId];
   if (!ramo) return null;
   const semestres = plan.semestres.map((s) => ({ ...s, ramos: [...s.ramos] }));
-  const so = semestres.find((s) => s.numero === origen && s.tipo === "futuro");
+  const so = semestres.find(
+    (s) => (s.tipo === "futuro" || s.tipo === "verano") && s.numero === origen && s.ramos.some((r) => r.id === ramoId),
+  );
   if (!so) return null;
+  if (so.tipo === "futuro" && origen === destino) return null;
   const i = so.ramos.findIndex((r) => r.id === ramoId);
   if (i === -1) return null;
   let sd = semestres.find((s) => s.numero === destino && s.tipo === "futuro");
@@ -804,7 +907,7 @@ export function puedeMoverRamo(
   const sim = simularMovimiento(ctx, plan, ramoId, origen, destino);
   if (!sim) return false;
   if (firmaSemestres(sim) === firmaSemestres(plan.semestres)) return false;
-  return semestresValidos(ctx, sim, reprobadosOverride);
+  return semestresValidos(ctx, sim, reprobadosOverride, opcionesDePlan(ctx, plan));
 }
 
 /** Explica en palabras simples por qué un ramo no puede moverse a cierto semestre. */
@@ -819,9 +922,11 @@ export function motivoBloqueoMovimiento(
   if (puedeMoverRamo(ctx, plan, ramoId, origen, destino, reprobadosOverride)) return null;
   const ramo = ctx.cur.map[ramoId];
   const dest = plan.semestres.find((s) => s.numero === destino && s.tipo === "futuro");
-  if (!ramo || origen === destino) return "Mismo semestre";
-  const mc = maxCreditos(ctx);
-  if (dest && dest.creditos + creditosCarga(ctx, [ramo]) > mc) {
+  const esDesdeVerano = plan.semestres.some((s) => s.tipo === "verano" && s.numero === origen && s.ramos.some((r) => r.id === ramoId));
+  if (!ramo || (!esDesdeVerano && origen === destino)) return "Mismo semestre";
+  const opts = opcionesDePlan(ctx, plan);
+  const mc = opts.maxCred ?? maxCreditos(ctx);
+  if (dest && dest.creditos + creditosCarga(ctx, [ramo], opts.esIntensivo) > mc) {
     return `Supera tu tope de ${mc} créditos (hoy tiene ${dest.creditos} cr)`;
   }
   const antes = baseCompletados(ctx, reprobadosOverride);
@@ -999,12 +1104,13 @@ export function auditarPlanGuardado(
     .sort((a, b) => ordenSem(a) - ordenSem(b));
   const enPlan = new Set(periodos.flatMap((s) => s.ramos.map((r) => r.id)));
   const faltantes = [...pendientes].filter(
-    (id) => !enPlan.has(id) && !(ctx.st.modoPractica === "quitar" && ctx.cur.map[id]?.reglaPractica),
+    (id) => !enPlan.has(id) && !(ctx.cur.map[id]?.reglaPractica && modoPracticaDe(ctx.st, id) === "quitar"),
   );
   const yaAprobados = [...enPlan].filter((id) => apr.has(id));
 
   const bloqueados: { id: string; semestre: number; faltan: string[] }[] = [];
   const antes = baseCompletados(ctx, reprobadosOverride);
+  const habilitadoDesde = new Map<string, number>();
   for (let i = 0; i < periodos.length;) {
     const inicio = i;
     const orden = ordenSem(periodos[i]);
@@ -1013,15 +1119,26 @@ export function auditarPlanGuardado(
       const mismo = p.tipo === "futuro" ? new Set(p.ramos.map((r) => r.id)) : new Set<string>();
       for (const r of p.ramos) {
         if (apr.has(r.id)) continue;
-        if (!cumpleRequisitos(r, antes, mismo)) {
+        const tardios = p.tipo === "futuro" ? r.req.filter((reqId) => p.numero < (habilitadoDesde.get(reqId) ?? 0)) : [];
+        if (!cumpleRequisitosEnPlan(ctx.cur, r, antes, mismo) || tardios.length > 0) {
           const faltan = r.reglaPractica
             ? evaluarReglaPractica(r, antes).faltan
-            : r.req.filter((reqId) => !antes.has(reqId));
+            : r.viasTitulacion?.length
+              ? evaluarReglaTitulacion(ctx.cur, antes).faltan.filter((id) => !mismo.has(id))
+              : [...new Set([...r.req.filter((reqId) => !antes.has(reqId)), ...tardios])];
           bloqueados.push({ id: r.id, semestre: p.numero, faltan });
         }
       }
     }
-    for (let j = inicio; j < i; j++) periodos[j].ramos.forEach((r) => antes.add(r.id));
+    for (let j = inicio; j < i; j++) {
+      const p = periodos[j];
+      p.ramos.forEach((r) => {
+        antes.add(r.id);
+        if (p.tipo === "verano" && r.reglaPractica && cierrePracticaVeranoDe(ctx.st, r.id) === "febrero_o_despues") {
+          habilitadoDesde.set(r.id, p.numero + 2);
+        }
+      });
+    }
   }
 
   const semestreDesactualizado = !!ctx.st.planFijado && ctx.st.planFijado.semestreBase !== ctx.st.semestreActual;
@@ -1050,6 +1167,41 @@ function ordenarCandidatosVeranoDEGE(cur: Curriculum, lista: Ramo[]): Ramo[] {
   });
 }
 
+/**
+ * Cuenta los semestres regulares ya cerrados con carga al tope de créditos (`>= maxCreditosSemestre`)
+ * y buen rendimiento (sin reprobados y promedio >= 4,5).
+ */
+export function semestresAptoSobrecarga(ctx: Ctx): number {
+  const tope = ctx.cur.maxCreditosSemestre;
+  let count = 0;
+  for (const p of ctx.st.periodos) {
+    if (p.tipo !== "regular" || p.numero >= ctx.st.semestreActual || p.ramos.length === 0) continue;
+    let totalCred = 0;
+    let sumaNotas = 0;
+    let credNotas = 0;
+    let hayReprobado = false;
+    for (const e of p.ramos) {
+      const cr = creditosEntrada(ctx, e);
+      totalCred += cr;
+      const nota = notaEntrada(ctx, e);
+      if (nota === null) continue;
+      if (nota < 3.95) {
+        hayReprobado = true;
+        break;
+      }
+      sumaNotas += nota * cr;
+      credNotas += cr;
+    }
+    if (hayReprobado || totalCred < tope || credNotas <= 0) continue;
+    if (sumaNotas / credNotas >= 4.5) count++;
+  }
+  return count;
+}
+
+export function cumpleRequisitoSobrecarga(ctx: Ctx): boolean {
+  return semestresAptoSobrecarga(ctx) >= REGLAMENTO_UDP.minSemestresParaSobrecarga;
+}
+
 function generarPlanIntensivo(
   ctx: Ctx,
   modo: "cram" | "mega-cram",
@@ -1064,7 +1216,10 @@ function generarPlanIntensivo(
 
   const esMega = modo === "mega-cram";
   const maxCredRegular = cur.maxCreditosSemestre;
-  const maxCred = esMega ? Math.max(maxCredRegular, REGLAMENTO_UDP.maxCreditosSobrecarga) : maxCredRegular;
+  const puedeSobrecarga = esMega && cumpleRequisitoSobrecarga(ctx);
+  const maxCred = puedeSobrecarga
+    ? Math.max(maxCredRegular, REGLAMENTO_UDP.maxCreditosSobrecarga)
+    : maxCredRegular;
   const tit = cur.ramos.find((r) => r.viasTitulacion?.length);
   const maxPendientesTit = tit?.viasTitulacion?.length
     ? Math.max(...tit.viasTitulacion.map((v) => v.maxPendientes))
@@ -1087,17 +1242,17 @@ function generarPlanIntensivo(
   } else {
     numSem = st.semestreActual;
   }
+  const hoyRef = fechaReferenciaPlan(actuales.length === 0, hoy);
 
   const completados = new Set([...aprobadosSet(ctx), ...cursandoQueAprueban(ctx, reprobadosOverride)]);
-  if (st.modoPractica === "quitar") {
-    [...pendientes].forEach((id) => {
-      if (!map[id]?.reglaPractica) return;
+  [...pendientes].forEach((id) => {
+    if (!map[id]?.reglaPractica) return;
+    if (modoPracticaDe(st, id) === "quitar") {
       pendientes.delete(id);
       completados.add(id);
-    });
-  }
+    }
+  });
 
-  const cierreTardioVerano = st.cierrePracticaVerano === "febrero_o_despues";
   const habilitadoDesde = new Map<string, number>();
   const reqDisponible = (reqId: string, sem: number) =>
     completados.has(reqId) && sem >= (habilitadoDesde.get(reqId) ?? 0);
@@ -1110,7 +1265,7 @@ function generarPlanIntensivo(
   const ubicarVerano = (numeroPrevio: number) => {
     if (pendientes.size === 0) return;
     // Solo existe temporada de verano (Ene–Feb) tras un 2.º semestre calendario; en invierno no hay cursos/prácticas de verano.
-    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoy)) return;
+    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoyRef)) return;
     const ramosVerano: Ramo[] = [];
     const palancasVerano: PalancaPlan[] = [];
 
@@ -1129,15 +1284,15 @@ function generarPlanIntensivo(
         semestre: numeroPrevio,
         ramoId: r.id,
       });
-      if (r.id === "CIT-4000" && cierreTardioVerano) {
-        habilitadoDesde.set("CIT-4000", numeroPrevio + 2);
-        const dependientes = (cur.desbloquea["CIT-4000"] ?? []).filter((d) => pendientes.has(d));
+      if (cierrePracticaVeranoDe(st, r.id) === "febrero_o_despues") {
+        habilitadoDesde.set(r.id, numeroPrevio + 2);
+        const dependientes = (cur.desbloquea[r.id] ?? []).filter((d) => pendientes.has(d));
         if (dependientes.length > 0) {
           palancasVerano.push({
             tipo: "practica-verano-tardia",
             etiqueta: "Cierre después de febrero",
             detalle: `Como ${nombreRamo(ctx, r.id)} termina después de febrero (sin informe ≤ 1 mar), ${listaNombres(ctx, dependientes)} se pospone al semestre ${numeroPrevio + 2}.`,
-            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): Gestión Organizacional (CIT-2206) solo se habilita al semestre inmediato si Práctica I termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
+            tramite: "Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela): los ramos que dependen de una práctica de verano solo se habilitan al semestre inmediato si la práctica termina dentro de febrero (informe ≤ 1 mar) y sin deuda condicional.",
             semestre: numeroPrevio,
             ramoId: r.id,
             relacionados: dependientes,
@@ -1230,8 +1385,16 @@ function generarPlanIntensivo(
         a.semestre - b.semestre,
     );
 
-    const altaPrioridad = disponibles.filter((r) => (prof[r.id] || 1) >= 2 || (cur.peso[r.id] || 0) > 0 || (fallos[r.id] ?? 0) > 0);
+    const electivosAlFinal = Boolean(st.electivosAlFinal);
+    const altaPrioridad = disponibles.filter(
+      (r) =>
+        (!electivosAlFinal || !esElectivo(r)) &&
+        ((prof[r.id] || 1) >= 2 || (cur.peso[r.id] || 0) > 0 || (fallos[r.id] ?? 0) > 0),
+    );
     const relleno = disponibles.filter((r) => !altaPrioridad.includes(r));
+    if (electivosAlFinal) {
+      relleno.sort((a, b) => (esElectivo(a) ? 1 : 0) - (esElectivo(b) ? 1 : 0));
+    }
 
     for (const r of altaPrioridad) agregarRamo(r);
 
@@ -1282,8 +1445,8 @@ function generarPlanIntensivo(
         if (!c || c.reglaPractica || c.viasTitulacion?.length || esFlexible(c) || esIngles(cur, c)) return;
         const faltan = c.req.filter((x) => !reqDisponible(x, numSem));
         if (faltan.length === 0) return;
-        // Regla EIT: NO se puede tomar Gestión Organizacional (CIT-2206) en paralelo con Práctica I (CIT-4000), menos aún si es condicional.
-        if (faltan.includes("CIT-4000")) return;
+        // Regla EIT: NO se puede tomar en paralelo con una práctica requisito pendiente ni con levantamiento condicional.
+        if (faltan.some((x) => !!map[x]?.reglaPractica)) return;
         // Correquisito estricto de 1 salto: cada prerrequisito faltante se cursa ESTE mismo semestre y no es condicional.
         if (!faltan.every((x) => idsSem.has(x) && !condicionalesSem.has(x))) return;
         // Solo cuellos de botella reales en la cadena (profundidad >= 2).
@@ -1318,7 +1481,35 @@ function generarPlanIntensivo(
     }
 
     // Paso D: rellenar holgura con ramos de profundidad 1 (electivos, CFG, etc.).
-    for (const r of relleno) agregarRamo(r);
+    const credPendTotales = [...pendientes].reduce((s, id) => {
+      const rm = map[id];
+      return s + (rm ? cargaCred(rm) : 0);
+    }, 0);
+    // Solo posponemos electivos si todavía quedan ramos obligatorios para semestres futuros (excluyendo electivos y titulación).
+    let semFuturosObligatorios = 0;
+    pendientes.forEach((id) => {
+      if (idsSem.has(id)) return;
+      const rm = map[id];
+      if (!rm || esElectivo(rm) || rm.viasTitulacion?.length || rm.reglaPractica) return;
+      // prof incluye a titulación al final (+1), así que restamos 1 si titulación aún está pendiente.
+      const p = prof[id] || 1;
+      const pSinTit = tit && pendientes.has(tit.id) ? Math.max(1, p - 1) : p;
+      semFuturosObligatorios = Math.max(semFuturosObligatorios, pSinTit);
+    });
+    // Si solo queda 1 semestre obligatorio (el último con titulación en paralelo), limitar cuántos electivos se dejan para él
+    // para que no supere `maxPendientesTit` (máx. 2 ramos en paralelo con titulación).
+    const maxElectivosUltimoSem = Math.max(0, maxPendientesTit - 1);
+    const electivosPendientes = [...pendientes].filter((id) => !idsSem.has(id) && !!map[id] && esElectivo(map[id])).length;
+    let electivosDiferidos = electivosPendientes;
+    for (const r of relleno) {
+      if (electivosAlFinal && esElectivo(r) && semRamos.length > 0 && semFuturosObligatorios >= 1) {
+        const credRestantesTrasSem = credPendTotales - credSem;
+        const cabeEnFuturos = credRestantesTrasSem <= semFuturosObligatorios * maxCred;
+        const respetaTitParalelo = semFuturosObligatorios > 1 || electivosDiferidos <= maxElectivosUltimoSem;
+        if (cabeEnFuturos && respetaTitParalelo) continue;
+      }
+      if (agregarRamo(r) && esElectivo(r)) electivosDiferidos--;
+    }
     // Volver a revisar prácticas por si el ramo adeudado estaba en `relleno`.
     intentarPracticasSobrecupo();
 
@@ -1411,7 +1602,9 @@ function generarPlanIntensivo(
   return {
     etiqueta: esMega ? "MEGA CRAM (Reglamentario Extremo)" : "Full Cram (Intensivo Reglamentario)",
     descripcion: esMega
-      ? `Combina sobrecarga hasta ${maxCred} cr., prácticas en verano/sobrecupo, verano DEGE, titulación en paralelo y levantamiento de prerrequisitos en ruta crítica.`
+      ? puedeSobrecarga
+        ? `Combina sobrecarga hasta ${maxCred} cr. (habilitada por 2+ semestres al tope con buen rendimiento), prácticas en verano/sobrecupo, verano DEGE, titulación en paralelo y levantamiento de prerrequisitos en ruta crítica.`
+        : `Tope de ${maxCred} cr. (sobrecarga a ${REGLAMENTO_UDP.maxCreditosSobrecarga} cr. bloqueada hasta acreditar ${REGLAMENTO_UDP.minSemestresParaSobrecarga} semestres al tope con buen rendimiento). Usa prácticas en verano/sobrecupo, verano DEGE, titulación en paralelo y levantamiento de prerrequisitos.`
       : `Maximiza el tope regular (${maxCred} cr.), mueve prácticas y CFG/Inglés a verano/sobrecupo y habilita titulación en paralelo (100% reglamento estándar).`,
     maxRamos: Math.max(...futuros.map((s) => s.ramos.length), 0),
     semestres,
