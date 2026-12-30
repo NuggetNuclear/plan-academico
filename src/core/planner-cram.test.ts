@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Ctx } from "./academic";
-import { construirCurriculum, evaluarReglaPractica, evaluarReglaTitulacion, REGLAMENTO_UDP } from "./curriculum";
+import { construirCurriculum, evaluarReglaPractica, evaluarReglaTitulacion, REGLAMENTO_UDP, tieneVeranoDespues } from "./curriculum";
 import {
   generarPlanCram,
   generarPlanes,
@@ -98,9 +98,10 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     });
   });
 
-  it("Malla 2020 (desde S1): Full Cram ahorra al menos 1 semestre y MEGA CRAM ahorra aún más", () => {
+  it("Malla 2020 (desde S1): Full Cram y MEGA CRAM respetan veranos reales y MEGA CRAM ahorra semestres", () => {
+    const marzo2026 = new Date(2026, 2, 15);
     const ctx = ctxDe(malla2020);
-    const { normal, cram, megaCram } = generarPlanesIntensivos(ctx);
+    const { normal, cram, megaCram } = generarPlanesIntensivos(ctx, undefined, marzo2026);
 
     expect(normal).not.toBeNull();
     expect(cram).not.toBeNull();
@@ -109,22 +110,21 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     verificarIntegridadPlanIntensivo(ctx, cram!, false);
     verificarIntegridadPlanIntensivo(ctx, megaCram!, true);
 
-    expect(cram!.semestresRestantes).toBeLessThan(normal!.semestresRestantes);
+    expect(cram!.semestresRestantes).toBeLessThanOrEqual(normal!.semestresRestantes);
     expect(cram!.semestresAhorrados).toBe(normal!.semestresRestantes - cram!.semestresRestantes);
-    expect(cram!.semestresAhorrados!).toBeGreaterThanOrEqual(1);
     expect(cram!.creditosMaximos).toBeLessThanOrEqual(36);
 
-    expect(megaCram!.semestresRestantes).toBeLessThanOrEqual(cram!.semestresRestantes);
+    expect(megaCram!.semestresRestantes).toBeLessThan(normal!.semestresRestantes);
     expect(megaCram!.semestresAhorrados).toBe(normal!.semestresRestantes - megaCram!.semestresRestantes);
-    expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(2);
+    expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(1);
     expect(megaCram!.creditosMaximos).toBeLessThanOrEqual(42);
 
     // Cram nunca usa sobrecarga ni condicionales.
     expect(cram!.palancasUsadas?.some((p) => p.tipo === "sobrecarga")).toBe(false);
     expect(cram!.palancasUsadas?.some((p) => p.tipo === "condicional")).toBe(false);
-    // Cram usa titulación en paralelo o verano/prácticas.
-    expect(cram!.palancasUsadas?.some((p) => p.tipo === "titulacion-paralelo")).toBe(true);
-    expect(cram!.palancasUsadas?.some((p) => p.tipo === "verano-practica" || p.tipo === "practica-deuda")).toBe(true);
+    // Cram usa palancas reglamentarias (verano DEGE, titulación en paralelo o prácticas en verano/sobrecupo).
+    expect(cram!.palancasUsadas?.some((p) => p.tipo === "titulacion-paralelo" || p.tipo === "verano-dege")).toBe(true);
+    expect(cram!.palancasUsadas?.some((p) => p.tipo === "verano-practica" || p.tipo === "practica-deuda" || p.tipo === "practica-sobrecupo")).toBe(true);
 
     // MEGA CRAM etiqueta explícitamente sobrecarga y/o condicionales.
     expect(
@@ -159,45 +159,45 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     ).toBe(true);
   });
 
-  it("Malla 2020 (estudiante en S6 con S1-S5 aprobados): MEGA CRAM ahorra semestres sobre tope 36 y Full Cram ahorra sobre carga nominal 30", () => {
+  it("Malla 2020 (estudiante en S6 con S1-S5 aprobados): Full Cram y MEGA CRAM ahorran sobre carga nominal 30 y respetan veranos reales", () => {
+    const agosto2026 = new Date(2026, 7, 15);
     const marcas: Record<string, number> = {};
     malla2020.ramos.filter((r) => r.semestre <= 5).forEach((r) => (marcas[r.id] = r.semestre));
 
-    // Con tope regular completo (36 cr): MEGA CRAM baja de 5 a 4 semestres con sobrecarga + titulación en paralelo.
+    // Con tope regular completo (36 cr): sin inventar veranos en invierno, mantiene integridad y no empeora normal.
     const ctx36 = ctxDe(malla2020, { semestreActual: 6, marcas });
-    const normal36 = generarPlanes(ctx36)[0];
-    const cram36 = generarPlanCram(ctx36)!;
-    const mega36 = generarPlanMegaCram(ctx36)!;
+    const normal36 = generarPlanes(ctx36, undefined, agosto2026)[0];
+    const cram36 = generarPlanCram(ctx36, undefined, undefined, agosto2026)!;
+    const mega36 = generarPlanMegaCram(ctx36, undefined, undefined, agosto2026)!;
 
     verificarIntegridadPlanIntensivo(ctx36, cram36, false);
     verificarIntegridadPlanIntensivo(ctx36, mega36, true);
 
     expect(cram36.semestresRestantes).toBeLessThanOrEqual(normal36.semestresRestantes);
-    expect(mega36.semestresRestantes).toBeLessThan(normal36.semestresRestantes);
-    expect(mega36.palancasUsadas?.some((p) => p.tipo === "titulacion-paralelo" && p.ramoId === "CIT-4002")).toBe(true);
+    expect(mega36.semestresRestantes).toBeLessThanOrEqual(cram36.semestresRestantes);
 
-    // Con carga nominal habitual (30 cr/sem): Full Cram ahorra ≥1 sem y MEGA CRAM ahorra ≥2 sem.
+    // Con carga nominal habitual (30 cr/sem): Full Cram ahorra ≥1 sem y MEGA CRAM ahorra ≥1 sem.
     const ctx30 = ctxDe(malla2020, { semestreActual: 6, marcas, maxCreditos: 30 });
-    const { normal, cram, megaCram } = generarPlanesIntensivos(ctx30);
+    const { normal, cram, megaCram } = generarPlanesIntensivos(ctx30, undefined, agosto2026);
     expect(cram!.semestresRestantes).toBeLessThan(normal!.semestresRestantes);
-    expect(megaCram!.semestresRestantes).toBeLessThan(cram!.semestresRestantes);
-    expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(2);
+    expect(megaCram!.semestresRestantes).toBeLessThanOrEqual(cram!.semestresRestantes);
+    expect(megaCram!.semestresAhorrados!).toBeGreaterThanOrEqual(1);
   });
 
-  it("Malla 2026 (estudiante en S6 con S1-S5 aprobados): Full Cram y MEGA CRAM ahorran semestres respetando 30 cr de titulación", () => {
+  it("Malla 2026 (estudiante en S6 con S1-S5 aprobados): Full Cram y MEGA CRAM respetan veranos reales y 30 cr de titulación", () => {
+    const agosto2026 = new Date(2026, 7, 15);
     const marcas: Record<string, number> = {};
     malla2026.ramos.filter((r) => r.semestre <= 5).forEach((r) => (marcas[r.id] = r.semestre));
     const ctx = ctxDe(malla2026, { semestreActual: 6, marcas });
 
-    const normal = generarPlanes(ctx)[0];
-    const cram = generarPlanCram(ctx)!;
-    const mega = generarPlanMegaCram(ctx)!;
+    const normal = generarPlanes(ctx, undefined, agosto2026)[0];
+    const cram = generarPlanCram(ctx, undefined, undefined, agosto2026)!;
+    const mega = generarPlanMegaCram(ctx, undefined, undefined, agosto2026)!;
 
     verificarIntegridadPlanIntensivo(ctx, cram, false);
     verificarIntegridadPlanIntensivo(ctx, mega, true);
 
-    expect(cram.semestresRestantes).toBeLessThan(normal.semestresRestantes);
-    expect(cram.semestresAhorrados!).toBeGreaterThanOrEqual(1);
+    expect(cram.semestresRestantes).toBeLessThanOrEqual(normal.semestresRestantes);
     expect(mega.semestresRestantes).toBeLessThanOrEqual(cram.semestresRestantes);
     expect(mega.semestresRestantes).toBeLessThan(normal.semestresRestantes);
     expect(
@@ -252,6 +252,9 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     const semDe = (plan: Plan, id: string) =>
       plan.semestres.find((s) => s.ramos.some((r) => r.id === id))!;
 
+    // Fecha en 1.er semestre (marzo): S7 es 1.er sem., así que S6 fue 2.º sem. y Verano 6 sí es verano real (Ene–Feb).
+    const marzo2026 = new Date(2026, 2, 15);
+
     // 1. Modo Normal con modoPractica = "verano"
     const ctxAntesNormal = ctxDe(malla2020, {
       semestreActual: 7,
@@ -259,7 +262,7 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
       modoPractica: "verano",
       cierrePracticaVerano: "antes_febrero",
     });
-    const planAntesNormal = generarPlanes(ctxAntesNormal)[0];
+    const planAntesNormal = generarPlanes(ctxAntesNormal, undefined, marzo2026)[0];
     const verAntesN = semDe(planAntesNormal, "CIT-4000");
     const gesAntesN = semDe(planAntesNormal, "CIT-2206");
     expect(verAntesN.tipo).toBe("verano");
@@ -271,7 +274,7 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
       modoPractica: "verano",
       cierrePracticaVerano: "febrero_o_despues",
     });
-    const planDespuesNormal = generarPlanes(ctxDespuesNormal)[0];
+    const planDespuesNormal = generarPlanes(ctxDespuesNormal, undefined, marzo2026)[0];
     const verDespuesN = semDe(planDespuesNormal, "CIT-4000");
     const gesDespuesN = semDe(planDespuesNormal, "CIT-2206");
     expect(verDespuesN.tipo).toBe("verano");
@@ -285,8 +288,8 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
       marcas,
       cierrePracticaVerano: "antes_febrero",
     });
-    const cramAntes = generarPlanCram(ctxAntesCram)!;
-    const megaAntes = generarPlanMegaCram(ctxAntesCram)!;
+    const cramAntes = generarPlanCram(ctxAntesCram, undefined, undefined, marzo2026)!;
+    const megaAntes = generarPlanMegaCram(ctxAntesCram, undefined, undefined, marzo2026)!;
     expect(semDe(cramAntes, "CIT-4000").tipo).toBe("verano");
     expect(semDe(cramAntes, "CIT-2206").numero).toBe(7);
     expect(semDe(megaAntes, "CIT-2206").numero).toBe(7);
@@ -296,8 +299,8 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
       marcas,
       cierrePracticaVerano: "febrero_o_despues",
     });
-    const cramDespues = generarPlanCram(ctxDespuesCram)!;
-    const megaDespues = generarPlanMegaCram(ctxDespuesCram)!;
+    const cramDespues = generarPlanCram(ctxDespuesCram, undefined, undefined, marzo2026)!;
+    const megaDespues = generarPlanMegaCram(ctxDespuesCram, undefined, undefined, marzo2026)!;
     verificarIntegridadPlanIntensivo(ctxDespuesCram, cramDespues, false);
     verificarIntegridadPlanIntensivo(ctxDespuesCram, megaDespues, true);
 
@@ -324,14 +327,15 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
     const semDe = (plan: Plan, id: string) =>
       plan.semestres.find((s) => s.ramos.some((r) => r.id === id))!;
 
-    // Normal en verano: CIT-4000 en Verano 4 con deuda CIT-2008 -> CIT-2206 no puede quedar en S5.
+    // Normal en verano (marzo: S4 fue 2.º sem., Verano 4 es verano real): CIT-4000 con deuda CIT-2008 -> CIT-2206 no puede quedar en S5.
+    const marzo2026 = new Date(2026, 2, 15);
     const ctxVeranoDeuda = ctxDe(malla2020, {
       semestreActual: 5,
       marcas,
       modoPractica: "verano",
       cierrePracticaVerano: "antes_febrero",
     });
-    const planVeranoDeuda = generarPlanes(ctxVeranoDeuda)[0];
+    const planVeranoDeuda = generarPlanes(ctxVeranoDeuda, undefined, marzo2026)[0];
     const ver4000 = semDe(planVeranoDeuda, "CIT-4000");
     const ges2206N = semDe(planVeranoDeuda, "CIT-2206");
     expect(ges2206N.numero).toBeGreaterThanOrEqual(ver4000.numero + 2);
@@ -342,10 +346,40 @@ describe("Reglamento UDP/EIT verificado y modos Full Cram / MEGA CRAM", () => {
       marcas,
       cierrePracticaVerano: "antes_febrero",
     });
-    const megaDeuda = generarPlanMegaCram(ctxMegaDeuda)!;
+    const megaDeuda = generarPlanMegaCram(ctxMegaDeuda, undefined, undefined, marzo2026)!;
     verificarIntegridadPlanIntensivo(ctxMegaDeuda, megaDeuda, true);
     const sem4000M = semDe(megaDeuda, "CIT-4000");
     const sem2206M = semDe(megaDeuda, "CIT-2206");
     expect(sem2206M.numero).toBeGreaterThan(sem4000M.numero);
+  });
+
+  it("NUNCA ubica semestres de verano en intersemestre de invierno (solo tras 2.º semestre calendario) y usa práctica contigua en paralelo si cae en invierno", () => {
+    const marcas: Record<string, number> = {};
+    malla2020.ramos.filter((r) => r.semestre <= 6 && r.id !== "CIT-4000").forEach((r) => (marcas[r.id] = r.semestre));
+
+    for (const hoy of [new Date(2026, 2, 15), new Date(2026, 10, 15)]) {
+      const ctx = ctxDe(malla2020, { semestreActual: 7, marcas, modoPractica: "verano" });
+      const normal = generarPlanes(ctx, undefined, hoy)[0];
+      const cram = generarPlanCram(ctx, undefined, undefined, hoy)!;
+      const mega = generarPlanMegaCram(ctx, undefined, undefined, hoy)!;
+
+      for (const plan of [normal, cram, mega]) {
+        for (const s of plan.semestres) {
+          if (s.tipo === "verano") {
+            expect(tieneVeranoDespues(ctx.st.semestreActual, s.numero, ctx.st.congelaciones, hoy)).toBe(true);
+          }
+        }
+      }
+    }
+
+    // En noviembre (2.º sem.), S7 es 2.º sem. y S6 fue 1.er sem. (invierno): no inventa Verano 6,
+    // así que Full Cram programa CIT-4000 contigua en paralelo al semestre S7 (sobrecupo).
+    const noviembre2026 = new Date(2026, 10, 15);
+    const ctxInvierno = ctxDe(malla2020, { semestreActual: 7, marcas });
+    const cramInvierno = generarPlanCram(ctxInvierno, undefined, undefined, noviembre2026)!;
+    const sem4000 = cramInvierno.semestres.find((s) => s.ramos.some((r) => r.id === "CIT-4000"))!;
+    expect(sem4000.tipo).toBe("futuro");
+    expect(sem4000.numero).toBe(7);
+    expect(cramInvierno.palancasUsadas?.some((p) => p.ramoId === "CIT-4000" && p.tipo === "practica-sobrecupo")).toBe(true);
   });
 });

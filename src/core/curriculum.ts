@@ -175,13 +175,50 @@ export function semestreCalendario(semestreAcademico: number, congelaciones: Con
   return s + congelaciones.filter((c) => c.desde <= s).reduce((t, c) => t + c.duracion, 0);
 }
 
-/** Convierte un semestre académico futuro en semestre calendario aproximado (marzo y agosto); las congelaciones lo atrasan. */
-export function fechaEgreso(semestreActual: number, ultimoSemestre: number, congelaciones: Congelacion[], hoy = new Date()): string {
+/** Devuelve `{ anio, periodo }` (1 = 1.er sem. Mar–Jul, 2 = 2.º sem. Ago–Dic) de un semestre académico. */
+export function calendarioDeSemestre(
+  semestreActual: number,
+  semestreObjetivo: number,
+  congelaciones: Congelacion[],
+  hoy = new Date(),
+): { anio: number; periodo: 1 | 2 } {
   const mitad = hoy.getMonth() >= 6 ? 2 : 1; // julio en adelante: segundo semestre
   const indiceHoy = hoy.getFullYear() * 2 + (mitad - 1);
-  const indice = indiceHoy + semestreCalendario(ultimoSemestre, congelaciones) - semestreCalendario(semestreActual, congelaciones);
+  const indice = indiceHoy + semestreCalendario(semestreObjetivo, congelaciones) - semestreCalendario(semestreActual, congelaciones);
   const anio = Math.floor(indice / 2);
-  return `${indice % 2 === 0 ? "1.er" : "2.º"} semestre ${anio}`;
+  const periodo: 1 | 2 = (((indice % 2) + 2) % 2) === 0 ? 1 : 2;
+  return { anio, periodo };
+}
+
+/**
+ * true si inmediatamente después de `semestreObjetivo` viene el VERANO (Ene–Feb del año siguiente),
+ * es decir, si `semestreObjetivo` cae en 2.º semestre calendario (Ago–Dic).
+ * Después de un 1.er semestre (Mar–Jul) viene el intersemestre de invierno, NO verano.
+ */
+export function tieneVeranoDespues(
+  semestreActual: number,
+  semestreObjetivo: number,
+  congelaciones: Congelacion[],
+  hoy = new Date(),
+): boolean {
+  return calendarioDeSemestre(semestreActual, semestreObjetivo, congelaciones, hoy).periodo === 2;
+}
+
+/** Etiqueta calendario del verano que sigue a un 2.º semestre (ej. "Verano 2027 · Ene–Feb"). */
+export function etiquetaVeranoDespues(
+  semestreActual: number,
+  semestrePrevio: number,
+  congelaciones: Congelacion[],
+  hoy = new Date(),
+): string {
+  const { anio } = calendarioDeSemestre(semestreActual, semestrePrevio, congelaciones, hoy);
+  return `Verano ${anio + 1} · Ene–Feb`;
+}
+
+/** Convierte un semestre académico futuro en semestre calendario aproximado (marzo y agosto); las congelaciones lo atrasan. */
+export function fechaEgreso(semestreActual: number, ultimoSemestre: number, congelaciones: Congelacion[], hoy = new Date()): string {
+  const { anio, periodo } = calendarioDeSemestre(semestreActual, ultimoSemestre, congelaciones, hoy);
+  return `${periodo === 1 ? "1.er" : "2.º"} semestre ${anio}`;
 }
 
 export function nombrePeriodoCalendario(semestreAcademico: number, congelaciones: Congelacion[]): string {

@@ -1245,8 +1245,8 @@ export function Planificacion() {
               </label>
               <select id="modo-practica" className="input" value={ctx.st.modoPractica} onChange={(e) => mutar("Modo de práctica", ({ st }) => (st.modoPractica = e.target.value as ModoPractica))}>
                 <option value="carga">Dentro de los créditos del semestre</option>
-                <option value="sobrecupo">Aparte, sin contar en el máximo (sobrecupo)</option>
-                <option value="verano">En {verano.toLowerCase()}</option>
+                <option value="sobrecupo">Contigua durante el semestre (paralelo a la U, sobrecupo 0 cr)</option>
+                <option value="verano">En {verano.toLowerCase()} (Ene–Feb, solo tras 2.º semestre)</option>
                 <option value="quitar">No planificarla</option>
               </select>
             </div>

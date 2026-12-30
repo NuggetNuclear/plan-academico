@@ -1,5 +1,5 @@
 import { aprobadosSet, idsReprobandoCurso, listaNombres, nombreRamo, ramosSemestreActual, reprobacionesPorRamo, type Ctx } from "./academic";
-import { cumpleRequisitos, evaluarReglaPractica, profundidades, REGLAMENTO_UDP, type Curriculum } from "./curriculum";
+import { cumpleRequisitos, evaluarReglaPractica, profundidades, REGLAMENTO_UDP, tieneVeranoDespues, type Curriculum } from "./curriculum";
 import { plural } from "./format";
 import type { PlanGuardado, TipoSemestrePlan } from "./state";
 import type { Ramo } from "./types";
@@ -199,6 +199,7 @@ function generarPlan(
   flex: Flex,
   curva: Curva = "pareja",
   reprobadosOverride?: ReadonlySet<string>,
+  hoy?: Date,
 ): SemestrePlan[] {
   const { cur, st } = ctx;
   const map = cur.map;
@@ -231,6 +232,8 @@ function generarPlan(
   let prioridadDeuda = new Set<string>();
 
   const ubicarPracticasVerano = (numeroPrevio: number) => {
+    // Solo existe temporada de verano (Ene–Feb) después de un 2.º semestre calendario, nunca en vacaciones de invierno.
+    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoy)) return;
     practicasVerano.forEach((id) => {
       if (!pendientes.has(id)) return;
       const ramo = map[id];
@@ -420,6 +423,27 @@ function generarPlan(
     numSem++;
   }
 
+  // Si quedaron prácticas marcadas para verano tras un último 1.er semestre (sin verano inmediato),
+  // ubícalas en el semestre siguiente (contigua) o en el verano si corresponde.
+  if (pendientes.size > 0 && [...pendientes].every((id) => practicasVerano.has(id))) {
+    const elegibles = [...pendientes]
+      .map((id) => map[id])
+      .filter((r): r is Ramo => !!r && evaluarReglaPractica(r, completados).ok);
+    if (elegibles.length > 0) {
+      semestres.push({
+        numero: numSem,
+        ramos: elegibles,
+        creditos: elegibles.reduce((s, r) => s + r.creditos, 0),
+        tipo: "futuro",
+      });
+      elegibles.forEach((r) => {
+        pendientes.delete(r.id);
+        completados.add(r.id);
+      });
+      numSem++;
+    }
+  }
+
   if (pendientes.size > 0) {
     const resto = [...pendientes].map((id) => map[id]).filter(Boolean);
     if (resto.length) semestres.push({ numero: numSem, ramos: resto, creditos: resto.reduce((s, r) => s + r.creditos, 0), tipo: "overflow" });
@@ -516,7 +540,7 @@ function resumirPlan(
  * Varias estrategias: el plan sugerido siempre termina en el mínimo de semestres y menor varianza;
  * además incluye opciones de recuperación o menor carga aunque sumen 1 semestre si alivian de verdad.
  */
-export function generarPlanes(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>): Plan[] {
+export function generarPlanes(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>, hoy?: Date): Plan[] {
   const pendientes = idsPendientes(ctx, reprobadosOverride);
   if (pendientes.size === 0) return [];
   const mc = maxCreditos(ctx);
@@ -534,7 +558,7 @@ export function generarPlanes(ctx: Ctx, reprobadosOverride?: ReadonlySet<string>
         etiqueta: cfg.etiqueta,
         descripcion: cfg.descripcion,
         maxRamos: mr,
-        semestres: generarPlan(ctx, mc, mr, cfg.est, cfg.flex, cfg.curva, reprobadosOverride),
+        semestres: generarPlan(ctx, mc, mr, cfg.est, cfg.flex, cfg.curva, reprobadosOverride, hoy),
       },
       false,
       reprobadosOverride,
@@ -1031,6 +1055,7 @@ function generarPlanIntensivo(
   modo: "cram" | "mega-cram",
   reprobadosOverride?: ReadonlySet<string>,
   baseNormalSemestres?: number,
+  hoy?: Date,
 ): Plan | null {
   const { cur, st } = ctx;
   const map = cur.map;
@@ -1084,6 +1109,8 @@ function generarPlanIntensivo(
    */
   const ubicarVerano = (numeroPrevio: number) => {
     if (pendientes.size === 0) return;
+    // Solo existe temporada de verano (Ene–Feb) tras un 2.º semestre calendario; en invierno no hay cursos/prácticas de verano.
+    if (!tieneVeranoDespues(st.semestreActual, numeroPrevio, st.congelaciones, hoy)) return;
     const ramosVerano: Ramo[] = [];
     const palancasVerano: PalancaPlan[] = [];
 
@@ -1404,9 +1431,10 @@ export function generarPlanCram(
   ctx: Ctx,
   reprobadosOverride?: ReadonlySet<string>,
   baseNormalSemestres?: number,
+  hoy?: Date,
 ): Plan | null {
-  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride)[0]?.semestresRestantes;
-  return generarPlanIntensivo(ctx, "cram", reprobadosOverride, base);
+  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride, hoy)[0]?.semestresRestantes;
+  return generarPlanIntensivo(ctx, "cram", reprobadosOverride, base, hoy);
 }
 
 /** Modo MEGA CRAM (Reglamentario Extremo): todas las palancas verificadas (sobrecarga 42 cr., condicionales en ruta crítica, prácticas, verano DEGE, titulación en paralelo). */
@@ -1414,22 +1442,24 @@ export function generarPlanMegaCram(
   ctx: Ctx,
   reprobadosOverride?: ReadonlySet<string>,
   baseNormalSemestres?: number,
+  hoy?: Date,
 ): Plan | null {
-  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride)[0]?.semestresRestantes;
-  return generarPlanIntensivo(ctx, "mega-cram", reprobadosOverride, base);
+  const base = baseNormalSemestres ?? generarPlanes(ctx, reprobadosOverride, hoy)[0]?.semestresRestantes;
+  return generarPlanIntensivo(ctx, "mega-cram", reprobadosOverride, base, hoy);
 }
 
 /** Genera en un solo paso la comparativa completa: Normal (mejor sugerido), Full Cram y MEGA CRAM. */
 export function generarPlanesIntensivos(
   ctx: Ctx,
   reprobadosOverride?: ReadonlySet<string>,
+  hoy?: Date,
 ): { normal: Plan | null; cram: Plan | null; megaCram: Plan | null } {
-  const normales = generarPlanes(ctx, reprobadosOverride);
+  const normales = generarPlanes(ctx, reprobadosOverride, hoy);
   const normal = normales[0] ? { ...normales[0], modo: "normal" as const, topeCreditos: maxCreditos(ctx), semestresAhorrados: 0 } : null;
   const baseSem = normal?.semestresRestantes;
   return {
     normal,
-    cram: generarPlanCram(ctx, reprobadosOverride, baseSem),
-    megaCram: generarPlanMegaCram(ctx, reprobadosOverride, baseSem),
+    cram: generarPlanCram(ctx, reprobadosOverride, baseSem, hoy),
+    megaCram: generarPlanMegaCram(ctx, reprobadosOverride, baseSem, hoy),
   };
 }

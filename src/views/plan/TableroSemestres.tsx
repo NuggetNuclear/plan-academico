@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { nombreRamo, siglaRamo } from "../../core/academic";
-import { fechaEgreso } from "../../core/curriculum";
+import { etiquetaVeranoDespues, fechaEgreso } from "../../core/curriculum";
 import { plural } from "../../core/format";
 import {
   creditosSobrecupo,
@@ -235,7 +235,11 @@ export function TableroSemestres({
           const esProximo = sem === proximo;
           const esFuturo = sem.tipo === "futuro";
           const destino = editable && esFuturo ? estadoDestino(sem.numero) : null;
-          const cal = esFuturo ? fechaEgreso(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones) : null;
+          const cal = esFuturo
+            ? fechaEgreso(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones)
+            : sem.tipo === "verano"
+              ? `${etiquetaVeranoDespues(ctx.st.semestreActual, sem.numero, ctx.st.congelaciones)} · tras Sem. ${sem.numero}`
+              : null;
           const sobrecupo =
             esFuturo && !esIntensivo ? creditosSobrecupo(ctx, sem.ramos) : 0;
           const pct = Math.min(100, Math.round((sem.creditos / Math.max(1, topeActivo)) * 100));
