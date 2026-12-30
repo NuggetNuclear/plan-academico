@@ -1,13 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada persona solo puede leer y escribir su propio documento.
+    function esCuentaUdp(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@mail\\.udp\\.cl$');
+    }
+
+    // Cada estudiante @mail.udp.cl solo puede leer y escribir su propio documento.
     match /usuarios/{uid} {
-      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow read, delete: if esCuentaUdp(uid);
       // Solo se acepta el sobre cifrado (src/sync/cifrado.ts): nunca datos en claro.
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow create, update: if esCuentaUdp(uid)
         && request.resource.data.keys().hasOnly(['v', 'iter', 'sal', 'iv', 'datos'])
-        && request.resource.data.v == 2
+        && request.resource.data.v in [2, 3]
         && request.resource.data.iter is int
         && request.resource.data.sal is string
         && request.resource.data.iv is string

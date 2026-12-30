@@ -1,13 +1,14 @@
-import { Download, FileUp, GitCompareArrows, Info, KeyRound, LockKeyhole, LogOut, RefreshCw, ShieldCheck, Trash2, Upload, UserRound } from "lucide-react";
+import { Download, FileUp, GitCompareArrows, Info, LockKeyhole, LogOut, RefreshCw, ShieldCheck, Trash2, Upload, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { LOCALE } from "../core/format";
 import { CARRERA_ID, useApp, leerTodosLosEstados, borrarEstadosLocales } from "../store/app";
 import { crearRespaldo, descargarArchivo, leerRespaldo } from "../store/respaldo";
 import { confirmar, toast, useUI } from "../store/ui";
-import { cambiarContrasena, cerrarSesion, eliminarCuenta, entrarConGoogle, estadoSync, iniciarSync, resolverConflicto, sincronizarAhora, syncDisponible, useSync } from "../sync/useSync";
+import { cerrarSesion, eliminarCuenta, entrarConGoogle, estadoSync, iniciarSync, resolverConflicto, sincronizarAhora, syncDisponible, useSync } from "../sync/useSync";
 import { CabeceraModal, Modal, PieModal } from "../ui/overlays";
 import { Boton, cx } from "../ui/primitives";
 
-const fmtFecha = (ms: number | null) => (ms ? new Date(ms).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" }) : "sin fecha");
+const fmtFecha = (ms: number | null) => (ms ? new Date(ms).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "sin fecha");
 
 function AccionDatos({ icono, titulo, descripcion, onClick }: { icono: React.ReactNode; titulo: string; descripcion: string; onClick: () => void }) {
   return (
@@ -152,7 +153,7 @@ export function Cuenta() {
     <>
       <Modal abierto={abierto} onCerrar={() => setCuenta(false)} etiqueta="Mi cuenta" ancho="lg">
         <CabeceraModal sobretitulo="Mi cuenta" titulo={sync.usuario ? sync.usuario.nombre : "Tus datos"} onCerrar={() => setCuenta(false)}>
-          {sync.usuario ? sync.usuario.correo : "Todo se guarda en este navegador. Respáldalo o sincronízalo para usarlo en otros dispositivos."}
+          {sync.usuario ? sync.usuario.correo : "Todo se guarda en este navegador. Respáldalo o sincronízalo con tu cuenta @mail.udp.cl."}
         </CabeceraModal>
         <div className="space-y-5 px-6 py-5">
           <section className="rounded-2xl bg-surface-2 p-4">
@@ -168,21 +169,20 @@ export function Cuenta() {
                   <p className="text-[12px] text-fg-2">Última sincronización: {fmtFecha(sync.ultima)}</p>
                 </div>
                 <Boton tamano="sm" icono={sync.estado === "bloqueado" ? <LockKeyhole className="size-4" /> : <RefreshCw className="size-4" />} onClick={() => sincronizarAhora()}>
-                  {sync.estado === "bloqueado" ? "Desbloquear" : "Sincronizar ahora"}
+                  {sync.estado === "bloqueado" ? "Migrar respaldo" : "Sincronizar ahora"}
                 </Boton>
-                <div className="flex basis-full flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-3">
                   <p className="flex items-center gap-1.5 text-[12px] text-fg-2">
-                    <ShieldCheck className="size-4 shrink-0 text-ok" /> Cifrado de extremo a extremo: solo tú puedes leer tu copia en la nube.
+                    <ShieldCheck className="size-4 shrink-0 text-ok" /> Tu respaldo en la nube se cifra y descifra automáticamente con tu cuenta de Google @mail.udp.cl (sin contraseña adicional).
                   </p>
-                  <Boton tamano="sm" variante="fantasma" icono={<KeyRound className="size-4" />} onClick={() => cambiarContrasena()}>
-                    {sync.estado === "bloqueado" ? "Olvidé mi contraseña" : "Cambiar contraseña"}
-                  </Boton>
                 </div>
               </div>
             ) : (
               <div className="space-y-3">
                 <p className="text-[14px] font-bold">Sincroniza tu progreso</p>
-                <p className="text-[12.5px] text-fg-2">Usa tu malla, notas y planes en el teléfono y el computador. Solo se usa tu nombre, correo y foto para identificar tu cuenta.</p>
+                <p className="text-[12.5px] text-fg-2">
+                  Usa tu malla, notas y planes en el teléfono y el computador. Solo se permiten cuentas institucionales @mail.udp.cl. Tu respaldo en la nube se cifra y descifra automáticamente con tu cuenta de Google @mail.udp.cl (sin contraseña adicional).
+                </p>
                 <Boton variante="secundario" disabled={!syncDisponible} onClick={entrarConGoogle} className="w-full sm:w-auto">
                   <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
                     <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
@@ -190,7 +190,7 @@ export function Cuenta() {
                     <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
                     <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
                   </svg>
-                  Continuar con Google
+                  Continuar con Google (@mail.udp.cl)
                 </Boton>
                 {!syncDisponible && (
                   <p className="flex items-start gap-1.5 text-[12px] text-fg-3">

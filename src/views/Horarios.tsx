@@ -3,9 +3,12 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  Bookmark,
+  BookmarkPlus,
   CalendarClock,
   CalendarOff,
   CalendarRange,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -28,11 +31,13 @@ import {
   bloquesDeReglas,
   bloquesEfectivosBloqueados,
   calcularMetricas,
+  detectarTopesAyudantias,
   filtrarSeccionesRamo,
   filtrosPorDefecto,
-  generarHorarios,
+  generarHorariosConAyudantias,
   preferenciasPuntajePorDefecto,
   ramoModoAyudante,
+  resolverSeccionesAyudante,
   verificarTopeSeccion,
 } from "../core/horarios/motor";
 import { leerArchivoOferta } from "../core/horarios/parser";
@@ -133,6 +138,7 @@ interface EstadoGuardado {
   modoAyudante?: boolean;
   incluirLabAyudante?: boolean;
   ayudantiasSeleccionadas?: string[];
+  ayudantiasPaquetes?: Record<string, string[]>;
 }
 
 function cargarEstadoInicial(): EstadoGuardado {
@@ -145,6 +151,7 @@ function cargarEstadoInicial(): EstadoGuardado {
     modoAyudante: false,
     incluirLabAyudante: false,
     ayudantiasSeleccionadas: [],
+    ayudantiasPaquetes: {},
   };
   const raw = leerLocal(KEY_ESTADO);
   if (!raw) return def;
@@ -159,6 +166,8 @@ function cargarEstadoInicial(): EstadoGuardado {
       modoAyudante: Boolean(p.modoAyudante),
       incluirLabAyudante: Boolean(p.incluirLabAyudante),
       ayudantiasSeleccionadas: Array.isArray(p.ayudantiasSeleccionadas) ? p.ayudantiasSeleccionadas : [],
+      ayudantiasPaquetes:
+        p.ayudantiasPaquetes && typeof p.ayudantiasPaquetes === "object" ? p.ayudantiasPaquetes : {},
     };
   } catch {
     return def;
@@ -209,6 +218,10 @@ export function Horarios() {
   const [modoAyudante, setModoAyudante] = useState<boolean>(Boolean(inicial.modoAyudante));
   const [incluirLabAyudante, setIncluirLabAyudante] = useState<boolean>(Boolean(inicial.incluirLabAyudante));
   const [ayudantiasSeleccionadas, setAyudantiasSeleccionadas] = useState<string[]>(inicial.ayudantiasSeleccionadas ?? []);
+  const [ayudantiasPaquetes, setAyudantiasPaquetes] = useState<Record<string, string[]>>(
+    inicial.ayudantiasPaquetes ?? {},
+  );
+  const [nombreOpcion, setNombreOpcion] = useState("");
   const [opcionesMovilAbiertas, setOpcionesMovilAbiertas] = useState(false);
   const [seleccionManual, setSeleccionManual] = useState<Record<string, string>>(inicial.seleccionManual);
   const periodoNotasActual = obtenerPeriodo(ctx.st, "regular", ctx.st.semestreActual);
@@ -269,6 +282,7 @@ export function Horarios() {
         modoAyudante,
         incluirLabAyudante,
         ayudantiasSeleccionadas,
+        ayudantiasPaquetes,
       }),
     );
   }, [
@@ -280,6 +294,7 @@ export function Horarios() {
     modoAyudante,
     incluirLabAyudante,
     ayudantiasSeleccionadas,
+    ayudantiasPaquetes,
   ]);
 
   useEffect(() => {
@@ -324,21 +339,62 @@ export function Horarios() {
     [seleccionadosValidos, ayudantiasValidas],
   );
 
-  const ramosSeleccionados = useMemo(
-    () => [
-      ...seleccionadosValidos.map((c) => ramosPorCodigo.get(c)!),
-      ...ayudantiasValidas.map((c) => ramoModoAyudante(ramosPorCodigo.get(c)!, incluirLabAyudante)),
-    ],
-    [seleccionadosValidos, ayudantiasValidas, ramosPorCodigo, incluirLabAyudante],
+  const ramosRegulares = useMemo(
+    () => seleccionadosValidos.map((c) => ramosPorCodigo.get(c)!),
+    [seleccionadosValidos, ramosPorCodigo],
   );
 
-  // Generación automática sin topes
+  // Mapa efectivo de secciones elegidas para cada ramo en Modo Ayudante (soporta múltiples secciones por ramo)
+  const ayudantiasPaquetesEfectivos = useMemo(() => {
+    const res: Record<string, string[]> = {};
+    for (const c of ayudantiasValidas) {
+      const base = ramosPorCodigo.get(c);
+      if (!base) continue;
+      const proy = ramoModoAyudante(base, incluirLabAyudante);
+      const elegibles = filtrarSeccionesRamo(proy, {
+        ...filtros,
+        soloConVacantes: false,
+        bloquesBloqueados: [],
+        diasBloqueados: [],
+        desdeBloque: null,
+        hastaBloque: null,
+        presets: [],
+        seccionesFijas: {},
+        paquetesExcluidos: [],
+      });
+      const validosSet = new Set(elegibles.map((s) => s.paquete));
+      if (Object.prototype.hasOwnProperty.call(ayudantiasPaquetes, c)) {
+        res[c] = (ayudantiasPaquetes[c] ?? []).filter((p) => validosSet.has(p));
+      } else if (elegibles.length > 0) {
+        // Compatibilidad con estado guardado previo: seleccionar la primera sección disponible
+        res[c] = [elegibles[0].paquete];
+      } else {
+        res[c] = [];
+      }
+    }
+    return res;
+  }, [ayudantiasValidas, ayudantiasPaquetes, ramosPorCodigo, incluirLabAyudante, filtros]);
+
+  const seccionesAyudanteActivas = useMemo(
+    () => resolverSeccionesAyudante(ramosPorCodigo, ayudantiasPaquetesEfectivos, incluirLabAyudante),
+    [ramosPorCodigo, ayudantiasPaquetesEfectivos, incluirLabAyudante],
+  );
+
+  const ramosSeleccionados = useMemo(
+    () => [
+      ...ramosRegulares,
+      ...ayudantiasValidas.map((c) => ramoModoAyudante(ramosPorCodigo.get(c)!, incluirLabAyudante)),
+    ],
+    [ramosRegulares, ayudantiasValidas, ramosPorCodigo, incluirLabAyudante],
+  );
+
+  // Generación automática sin topes en ramos regulares + ayudantías multi-sección (permitiendo topes con alerta)
   const resultadoAuto = useMemo(() => {
-    if (modo !== "auto" || !ramosSeleccionados.length) {
+    if (modo !== "auto" || (!ramosRegulares.length && !seccionesAyudanteActivas.length)) {
       return { horarios: [], totalEncontrados: 0, truncado: false };
     }
-    return generarHorarios(ramosSeleccionados, filtros, 300);
-  }, [modo, ramosSeleccionados, filtros]);
+    return generarHorariosConAyudantias(ramosRegulares, seccionesAyudanteActivas, filtros, 300);
+  }, [modo, ramosRegulares, seccionesAyudanteActivas, filtros]);
 
   const indiceSeguro =
     resultadoAuto.horarios.length > 0
@@ -348,12 +404,12 @@ export function Horarios() {
   // Resetear índice cuando cambian los ramos o filtros
   useEffect(() => {
     setIndiceAuto(0);
-  }, [codigosActivos.join(","), filtros]);
+  }, [codigosActivos.join(","), seccionesAyudanteActivas.map((s) => s.paquete).join(","), filtros]);
 
-  // Secciones activas en modo manual
+  // Secciones activas en modo manual (ramos regulares + ayudantías multi-sección elegidas)
   const seccionesManuales = useMemo(() => {
     const res: SeccionOferta[] = [];
-    for (const r of ramosSeleccionados) {
+    for (const r of ramosRegulares) {
       const elegibles = filtrarSeccionesRamo(r, {
         ...filtros,
         seccionesFijas: {},
@@ -363,13 +419,29 @@ export function Horarios() {
       const encontrada = elegibles.find((s) => s.paquete === paq);
       if (encontrada) res.push(encontrada);
     }
-    return res;
-  }, [ramosSeleccionados, filtros, seleccionManual]);
+    return [...res, ...seccionesAyudanteActivas];
+  }, [ramosRegulares, seccionesAyudanteActivas, filtros, seleccionManual]);
 
   const seccionesActivas: SeccionOferta[] =
     modo === "auto"
       ? (resultadoAuto.horarios[indiceSeguro]?.secciones ?? [])
       : seccionesManuales;
+
+  const topesAyudantia = useMemo(
+    () =>
+      detectarTopesAyudantias(
+        seccionesActivas,
+        filtros.ignorarAyudantiaOpcional,
+        Boolean(filtros.ignorarAyudantias),
+        filtros.ignorarAyudantiasRamos,
+      ),
+    [
+      seccionesActivas,
+      filtros.ignorarAyudantiaOpcional,
+      filtros.ignorarAyudantias,
+      filtros.ignorarAyudantiasRamos,
+    ],
+  );
 
   const metricasActivas = useMemo(
     () =>
@@ -466,16 +538,47 @@ export function Horarios() {
     setAyudantiasSeleccionadas((prev) => {
       const existe = prev.includes(codigo);
       if (existe) {
-        setFiltros((f) => {
-          const nf = { ...f.seccionesFijas };
-          delete nf[codigo];
-          return { ...f, seccionesFijas: nf };
+        setAyudantiasPaquetes((ap) => {
+          const next = { ...ap };
+          delete next[codigo];
+          return next;
         });
         return prev.filter((c) => c !== codigo);
       }
       const r = ramosPorCodigo.get(codigo);
-      if (r) autoElegirEnManual(ramoModoAyudante(r, incluirLabAyudante));
+      if (r) {
+        const proy = ramoModoAyudante(r, incluirLabAyudante);
+        const elegibles = filtrarSeccionesRamo(proy, {
+          ...filtros,
+          soloConVacantes: false,
+          bloquesBloqueados: [],
+          diasBloqueados: [],
+          desdeBloque: null,
+          hastaBloque: null,
+          presets: [],
+          seccionesFijas: {},
+          paquetesExcluidos: [],
+        });
+        if (elegibles.length > 0) {
+          setAyudantiasPaquetes((ap) => ({
+            ...ap,
+            [codigo]: ap[codigo]?.length ? ap[codigo] : [elegibles[0].paquete],
+          }));
+        }
+        setRamoExpandido(codigo);
+      }
       return [...prev, codigo];
+    });
+  };
+
+  const togglePaqueteAyudantia = (codigo: string, paquete: string) => {
+    setAyudantiasPaquetes((prev) => {
+      const actuales = prev[codigo] ?? ayudantiasPaquetesEfectivos[codigo] ?? [];
+      const existe = actuales.includes(paquete);
+      const siguientes = existe
+        ? actuales.filter((p) => p !== paquete)
+        : [...actuales, paquete];
+      return { ...prev, [codigo]: siguientes };
     });
   };
 
@@ -601,60 +704,102 @@ export function Horarios() {
     setSeleccionManual((prev) => ({ ...prev, [codigo]: paquete }));
   };
 
-  const idActual = seccionesActivas.map((s) => s.paquete).sort().join("|");
+  const idActual = seccionesActivas
+    .map((s) => (s.esPostulacionAyudante ? `ayud:${s.paquete}` : s.paquete))
+    .sort()
+    .join("|");
   const esFavoritoActual = Boolean(idActual) && favoritos.some((f) => f.id === idActual);
+
+  const guardarOpcion = (nombreDirecto?: string) => {
+    if (!seccionesActivas.length) return;
+    if (esFavoritoActual) {
+      toast("Esta combinación ya está guardada en tus opciones.", "info");
+      return;
+    }
+    const nombreLimpio = (nombreDirecto ?? nombreOpcion).trim() || `Opción ${favoritos.length + 1}`;
+    const ayudPaqs = seccionesActivas
+      .filter((s) => s.esPostulacionAyudante)
+      .map((s) => s.paquete);
+    setFavoritos((prev) => [
+      {
+        id: idActual,
+        nombre: nombreLimpio,
+        fecha: new Date().toISOString().slice(0, 10),
+        paquetes: seccionesActivas.map((s) => s.paquete),
+        ...(ayudPaqs.length ? { ayudantiasPaquetes: ayudPaqs } : {}),
+        resumen: {
+          ventanas: metricasActivas.ventanas,
+          diasConClases: metricasActivas.diasConClases,
+          puntajeGod: metricasActivas.puntajeGod,
+          totalRamos: seccionesActivas.length,
+        },
+      },
+      ...prev,
+    ]);
+    setNombreOpcion("");
+    toast(`Opción guardada: ${nombreLimpio}`);
+  };
 
   const toggleFavorito = async () => {
     if (!seccionesActivas.length) return;
     if (esFavoritoActual) {
       setFavoritos((prev) => prev.filter((f) => f.id !== idActual));
-      toast("Quitado de favoritos", "info");
+      toast("Opción eliminada de guardadas", "info");
       return;
     }
     const nombre = await pedirTexto({
-      titulo: "Guardar horario favorito",
-      mensaje: "Dale un nombre corto para reconocer esta combinación después.",
+      titulo: "Guardar opción de horario",
+      mensaje: "Dale un nombre corto para comparar esta combinación después.",
       aceptar: "Guardar",
       campo: {
         etiqueta: "Nombre",
-        valor: `Opción ${favoritos.length + 1} (${metricasActivas.ventanas} vent., ${metricasActivas.diasConClases} días)`,
-        placeholder: "Ej. Sin viernes / Mañanas libres",
+        valor: `Opción ${favoritos.length + 1}`,
+        placeholder: "Ej. Opción A / Sin viernes",
       },
     });
     if (!nombre) return;
-    setFavoritos((prev) => [
-      {
-        id: idActual,
-        nombre: nombre.trim(),
-        fecha: new Date().toISOString().slice(0, 10),
-        paquetes: seccionesActivas.map((s) => s.paquete),
-      },
-      ...prev,
-    ]);
-    toast("Horario guardado en favoritos");
+    guardarOpcion(nombre);
   };
 
   const cargarFavorito = (fav: HorarioFavorito) => {
     if (!oferta) return;
-    const paqSet = new Set(fav.paquetes);
+    const ayudSetFav = new Set(fav.ayudantiasPaquetes ?? []);
+    const paqRegularesSet = new Set(fav.paquetes.filter((p) => !ayudSetFav.has(p)));
     const codigos: string[] = [];
     const manual: Record<string, string> = {};
+    const ayudCodigos: string[] = [];
+    const ayudMap: Record<string, string[]> = {};
+
     for (const r of oferta.ramos) {
-      const sec = r.secciones.find((s) => paqSet.has(s.paquete));
-      if (sec) {
+      const secReg = r.secciones.find((s) => paqRegularesSet.has(s.paquete));
+      if (secReg) {
         codigos.push(r.codigo);
-        manual[r.codigo] = sec.paquete;
+        manual[r.codigo] = secReg.paquete;
+      }
+      const secsAyud = r.secciones.filter((s) => ayudSetFav.has(s.paquete));
+      if (secsAyud.length > 0) {
+        ayudCodigos.push(r.codigo);
+        ayudMap[r.codigo] = secsAyud.map((s) => s.paquete);
       }
     }
-    if (!codigos.length) {
-      toast("Los paquetes de este favorito no están en la oferta cargada.", "error");
+
+    if (!codigos.length && !ayudCodigos.length) {
+      toast("Los paquetes de esta opción no están en la oferta cargada.", "error");
       return;
     }
     setSeleccionados(codigos);
     setSeleccionManual(manual);
+    if (ayudCodigos.length > 0) {
+      setModoAyudante(true);
+      setAyudantiasSeleccionadas(ayudCodigos);
+      setAyudantiasPaquetes(ayudMap);
+    } else {
+      setAyudantiasSeleccionadas([]);
+      setAyudantiasPaquetes({});
+    }
     setModo("manual");
     setPestanaMovil("horario");
-    toast(`Cargado: ${fav.nombre}`);
+    toast(`Cargada: ${fav.nombre}`);
   };
 
   const llevarANotas = () => {
@@ -973,6 +1118,7 @@ export function Horarios() {
               onLimpiarSeleccion={() => {
                 setSeleccionados([]);
                 setAyudantiasSeleccionadas([]);
+                setAyudantiasPaquetes({});
                 setSeleccionManual({});
                 setFiltros((f) => ({ ...f, seccionesFijas: {}, paquetesExcluidos: [], ignorarAyudantiasRamos: [] }));
               }}
@@ -997,7 +1143,10 @@ export function Horarios() {
               incluirLabAyudante={incluirLabAyudante}
               onToggleIncluirLabAyudante={setIncluirLabAyudante}
               ayudantiasSeleccionadas={ayudantiasValidas}
+              ayudantiasPaquetes={ayudantiasPaquetesEfectivos}
               onToggleAyudantia={toggleAyudantia}
+              onTogglePaqueteAyudantia={togglePaqueteAyudantia}
+              seccionesActivas={seccionesActivas}
               onIrAMalla={() => irA("malla")}
             />
           </div>
@@ -1007,8 +1156,9 @@ export function Horarios() {
             {/* Barra de herramientas del generador */}
             <div className={cx(pestanaMovil === "horario" ? "block" : "hidden lg:block")}>
               <section className="card space-y-4 p-4 sm:p-5">
+                {/* Barra de herramientas principal: modo + navegación */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="min-w-0 max-w-full">
                     <div className="scroll-x max-w-full">
                       <Segmentado
                         etiqueta="Modo de armado"
@@ -1017,7 +1167,9 @@ export function Horarios() {
                           setModo(m);
                           if (m === "manual" && seccionesActivas.length) {
                             const map: Record<string, string> = {};
-                            seccionesActivas.forEach((s) => (map[s.codigo] = s.paquete));
+                            seccionesActivas.forEach((s) => {
+                              if (!s.esPostulacionAyudante) map[s.codigo] = s.paquete;
+                            });
                             setSeleccionManual((prev) => ({ ...prev, ...map }));
                           }
                         }}
@@ -1028,338 +1180,6 @@ export function Horarios() {
                         ]}
                       />
                     </div>
-
-                    {modo !== "manual" && (
-                      <select
-                        aria-label="Ordenar combinaciones por"
-                        value={filtros.orden}
-                        onChange={(e) =>
-                          setFiltros((f) => ({ ...f, orden: e.target.value as CriterioOrden }))
-                        }
-                        className="min-w-0 max-w-full rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
-                      >
-                        <option value="god">Óptimo global</option>
-                        <option value="ventanas">Menos ventanas</option>
-                        <option value="dias">Más días libres</option>
-                        <option value="temprano">Terminar temprano</option>
-                        <option value="tarde">Entrar más tarde</option>
-                      </select>
-                    )}
-
-                    <Boton
-                      ref={btnFiltrosRef}
-                      variante={filtrosActivosCount > 0 ? "suave" : "secundario"}
-                      tamano="sm"
-                      icono={<SlidersHorizontal className="size-3.5" />}
-                      onClick={() => setFiltrosAbiertos((v) => !v)}
-                      aria-haspopup="dialog"
-                      aria-expanded={filtrosAbiertos}
-                    >
-                      Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ""}
-                    </Boton>
-
-                    {modo !== "manual" && (
-                      <>
-                        <Boton
-                          ref={btnPuntajeRef}
-                          variante={puntajePersonalizado ? "suave" : "secundario"}
-                          tamano="sm"
-                          icono={<Zap className="size-3.5" />}
-                          onClick={() => setPuntajeAbierto((v) => !v)}
-                          aria-haspopup="dialog"
-                          aria-expanded={puntajeAbierto}
-                        >
-                          {puntajePersonalizado ? "Puntaje (personal)" : "Qué valoras más"}
-                        </Boton>
-
-                        <Popover
-                          ancla={btnPuntajeRef}
-                          abierto={puntajeAbierto}
-                          onCerrar={() => setPuntajeAbierto(false)}
-                          ancho={330}
-                        >
-                          <div className="space-y-3 p-3.5">
-                            <div>
-                              <p className="text-[13px] font-bold text-fg">
-                                ¿Qué valoras más en tu horario?
-                              </p>
-                              <p className="text-[11.5px] text-fg-3">
-                                Ajusta cómo ordena y puntúa el optimizador tus combinaciones.
-                              </p>
-                            </div>
-
-                            {PREGUNTAS_PUNTAJE.map((item) => (
-                              <div key={item.campo} className="space-y-1">
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <span className="text-[12px] font-semibold text-fg">
-                                    {item.pregunta}
-                                  </span>
-                                </div>
-                                <div
-                                  className="grid grid-cols-3 gap-1"
-                                  role="group"
-                                  aria-label={item.pregunta}
-                                >
-                                  {NIVELES_PRIORIDAD.map((n) => {
-                                    const activo = prefPuntaje[item.campo] === n.valor;
-                                    return (
-                                      <button
-                                        key={n.valor}
-                                        type="button"
-                                        aria-pressed={activo}
-                                        onClick={() => actualizarPrefPuntaje(item.campo, n.valor)}
-                                        className={cx(
-                                          "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
-                                          activo
-                                            ? "border-accent bg-accent text-accent-fg"
-                                            : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
-                                        )}
-                                      >
-                                        {n.etiqueta}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            ))}
-
-                            <div className="space-y-1">
-                              <span className="text-[12px] font-semibold text-fg">
-                                Día libre preferido
-                              </span>
-                              <div
-                                className="grid grid-cols-3 gap-1"
-                                role="group"
-                                aria-label="Día libre preferido"
-                              >
-                                {(
-                                  [
-                                    ["VI", "Viernes"],
-                                    ["LU", "Lunes"],
-                                    ["ninguno", "Me da igual"],
-                                  ] as const
-                                ).map(([val, label]) => {
-                                  const activo = prefPuntaje.diaLibrePreferido === val;
-                                  return (
-                                    <button
-                                      key={val}
-                                      type="button"
-                                      aria-pressed={activo}
-                                      onClick={() => actualizarPrefPuntaje("diaLibrePreferido", val)}
-                                      className={cx(
-                                        "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
-                                        activo
-                                          ? "border-accent bg-accent text-accent-fg"
-                                          : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
-                                      )}
-                                    >
-                                      {label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {puntajePersonalizado && (
-                              <div className="border-t border-line pt-2.5">
-                                <Boton
-                                  variante="fantasma"
-                                  tamano="sm"
-                                  className="w-full"
-                                  onClick={() =>
-                                    setFiltros((f) => ({
-                                      ...f,
-                                      preferenciasPuntaje: preferenciasPuntajePorDefecto(),
-                                    }))
-                                  }
-                                >
-                                  Restablecer valores por defecto
-                                </Boton>
-                              </div>
-                            )}
-                          </div>
-                        </Popover>
-                      </>
-                    )}
-
-                    <Popover
-                      ancla={btnFiltrosRef}
-                      abierto={filtrosAbiertos}
-                      onCerrar={() => setFiltrosAbiertos(false)}
-                      ancho={340}
-                    >
-                      <div className="max-h-[75vh] space-y-3 overflow-y-auto p-3.5">
-                        <div>
-                          <label className="label" htmlFor="filtro-sede">
-                            Sede
-                          </label>
-                          <select
-                            id="filtro-sede"
-                            className="input"
-                            value={filtros.sedes.length === 1 ? filtros.sedes[0] : ""}
-                            onChange={(e) =>
-                              setFiltros((f) => ({
-                                ...f,
-                                sedes: e.target.value ? [e.target.value] : [],
-                              }))
-                            }
-                          >
-                            <option value="">Todas las sedes</option>
-                            {sedesDisponibles.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <span className="label">Bloquear días completos</span>
-                          <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6" role="group" aria-label="Bloquear días completos">
-                            {DIAS_SEMANA.map((d) => {
-                              const bloq = Boolean(filtros.diasBloqueados?.includes(d.id));
-                              return (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  aria-pressed={bloq}
-                                  aria-label={bloq ? `Liberar ${d.nombre}` : `Bloquear ${d.nombre}`}
-                                  onClick={() => toggleDiaBloqueado(d.id)}
-                                  className={cx(
-                                    "min-h-8 rounded-lg border text-[11px] font-bold transition-colors",
-                                    bloq
-                                      ? "border-danger bg-danger-soft text-danger"
-                                      : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
-                                  )}
-                                >
-                                  {d.corto}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <div>
-                            <label className="label" htmlFor="filtro-desde-bloque">
-                              Desde bloque
-                            </label>
-                            <select
-                              id="filtro-desde-bloque"
-                              className="input"
-                              value={filtros.desdeBloque ?? ""}
-                              onChange={(e) =>
-                                setFiltros((f) => ({
-                                  ...f,
-                                  desdeBloque: (e.target.value || null) as BloqueId | null,
-                                }))
-                              }
-                            >
-                              <option value="">Cualquiera</option>
-                              {BLOQUES_UDP.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  {b.id} ({b.inicio})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="label" htmlFor="filtro-hasta-bloque">
-                              Hasta bloque
-                            </label>
-                            <select
-                              id="filtro-hasta-bloque"
-                              className="input"
-                              value={filtros.hastaBloque ?? ""}
-                              onChange={(e) =>
-                                setFiltros((f) => ({
-                                  ...f,
-                                  hastaBloque: (e.target.value || null) as BloqueId | null,
-                                }))
-                              }
-                            >
-                              <option value="">Cualquiera</option>
-                              {BLOQUES_UDP.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  {b.id} ({b.fin})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="label" htmlFor="filtro-max-ventanas">
-                            Máximo de ventanas
-                          </label>
-                          <select
-                            id="filtro-max-ventanas"
-                            className="input"
-                            value={typeof filtros.maxVentanas === "number" ? String(filtros.maxVentanas) : ""}
-                            onChange={(e) =>
-                              setFiltros((f) => ({
-                                ...f,
-                                maxVentanas: e.target.value === "" ? null : Number(e.target.value),
-                              }))
-                            }
-                          >
-                            <option value="">Sin límite</option>
-                            <option value="0">0 ventanas</option>
-                            <option value="1">Hasta 1 ventana</option>
-                            <option value="2">Hasta 2 ventanas</option>
-                            <option value="3">Hasta 3 ventanas</option>
-                            <option value="4">Hasta 4 ventanas</option>
-                            <option value="6">Hasta 6 ventanas</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-2.5 border-t border-line pt-2.5">
-                          <Interruptor
-                            checked={filtros.soloVacantesCarrera}
-                            onChange={(v) => setFiltros((f) => ({ ...f, soloVacantesCarrera: v }))}
-                            etiqueta="Solo vacantes de carrera"
-                            descripcion="Oculta secciones duplicadas de Formación General"
-                          />
-
-                          <Interruptor
-                            checked={filtros.soloConVacantes}
-                            onChange={(v) => setFiltros((f) => ({ ...f, soloConVacantes: v }))}
-                            etiqueta="Solo con vacantes > 0"
-                          />
-
-                          <Interruptor
-                            checked={filtros.ignorarAyudantiaOpcional}
-                            onChange={(v) =>
-                              setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: v }))
-                            }
-                            etiqueta="Ignorar ayudantías opcionales"
-                            descripcion="Permite topes solo con ayudantías opcionales"
-                          />
-
-                          <Interruptor
-                            checked={Boolean(filtros.ignorarAyudantias)}
-                            onChange={(v) =>
-                              setFiltros((f) => ({ ...f, ignorarAyudantias: v }))
-                            }
-                            etiqueta="Ignorar todas las ayudantías"
-                            descripcion="Excluye ayudantías de topes y ventanas"
-                          />
-                        </div>
-
-                        {filtrosActivosCount > 0 && (
-                          <div className="border-t border-line pt-2.5">
-                            <Boton
-                              variante="peligro"
-                              tamano="sm"
-                              className="w-full"
-                              onClick={limpiarFiltrosHorarios}
-                            >
-                              Restablecer filtros ({filtrosActivosCount})
-                            </Boton>
-                          </div>
-                        )}
-                      </div>
-                    </Popover>
                   </div>
 
                   {/* Navegador de combinaciones en modo automático */}
@@ -1373,7 +1193,7 @@ export function Horarios() {
                             i > 0 ? i - 1 : resultadoAuto.horarios.length - 1,
                           )
                         }
-                        className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
+                        className="grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
                       >
                         <ChevronLeft aria-hidden="true" className="size-4" />
                       </button>
@@ -1381,7 +1201,7 @@ export function Horarios() {
                         role="status"
                         aria-live="polite"
                         aria-atomic="true"
-                        className="min-w-[84px] text-center font-mono text-[12.5px] font-bold text-fg tabular"
+                        className="min-w-[82px] text-center font-mono text-[12.5px] font-bold text-fg tabular"
                       >
                         <span className="sr-only">Combinación </span>
                         {indiceSeguro + 1} / {resultadoAuto.horarios.length}
@@ -1393,7 +1213,7 @@ export function Horarios() {
                         onClick={() =>
                           setIndiceAuto((i) => (i + 1) % resultadoAuto.horarios.length)
                         }
-                        className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
+                        className="grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg hover:bg-surface-2"
                       >
                         <ChevronRight aria-hidden="true" className="size-4" />
                       </button>
@@ -1402,13 +1222,350 @@ export function Horarios() {
                 </div>
 
                 {/* Explicación breve del modo activo */}
-                <p className="hidden text-[12.5px] text-fg-2 sm:block">{DESCRIPCION_MODO[modo]}</p>
+                <p className="text-[12.5px] text-fg-2">{DESCRIPCION_MODO[modo]}</p>
+
+                {/* Controles de orden, filtros y preferencias */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {modo !== "manual" && (
+                    <select
+                      aria-label="Ordenar combinaciones por"
+                      value={filtros.orden}
+                      onChange={(e) =>
+                        setFiltros((f) => ({ ...f, orden: e.target.value as CriterioOrden }))
+                      }
+                      className="min-w-0 max-w-full rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-fg"
+                    >
+                      <option value="god">Orden: Óptimo global</option>
+                      <option value="ventanas">Orden: Menos ventanas</option>
+                      <option value="dias">Orden: Más días libres</option>
+                      <option value="temprano">Orden: Terminar temprano</option>
+                      <option value="tarde">Orden: Entrar más tarde</option>
+                    </select>
+                  )}
+
+                  <Boton
+                    ref={btnFiltrosRef}
+                    variante={filtrosActivosCount > 0 ? "suave" : "secundario"}
+                    tamano="sm"
+                    icono={<SlidersHorizontal className="size-3.5" />}
+                    onClick={() => setFiltrosAbiertos((v) => !v)}
+                    aria-haspopup="dialog"
+                    aria-expanded={filtrosAbiertos}
+                  >
+                    Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ""}
+                  </Boton>
+
+                  {modo !== "manual" && (
+                    <>
+                      <Boton
+                        ref={btnPuntajeRef}
+                        variante={puntajePersonalizado ? "suave" : "secundario"}
+                        tamano="sm"
+                        icono={<Zap className="size-3.5" />}
+                        onClick={() => setPuntajeAbierto((v) => !v)}
+                        aria-haspopup="dialog"
+                        aria-expanded={puntajeAbierto}
+                      >
+                        {puntajePersonalizado ? "Puntaje (personal)" : "Qué valoras más"}
+                      </Boton>
+
+                      <Popover
+                        ancla={btnPuntajeRef}
+                        abierto={puntajeAbierto}
+                        onCerrar={() => setPuntajeAbierto(false)}
+                        ancho={330}
+                        etiqueta="Preferencias de puntaje"
+                      >
+                        <div className="space-y-3 p-3.5">
+                          <div>
+                            <p className="text-[13px] font-bold text-fg">
+                              ¿Qué valoras más en tu horario?
+                            </p>
+                            <p className="text-[11.5px] text-fg-3">
+                              Ajusta cómo ordena y puntúa el optimizador tus combinaciones.
+                            </p>
+                          </div>
+
+                          {PREGUNTAS_PUNTAJE.map((item) => (
+                            <div key={item.campo} className="space-y-1">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-[12px] font-semibold text-fg">
+                                  {item.pregunta}
+                                </span>
+                              </div>
+                              <div
+                                className="grid grid-cols-3 gap-1"
+                                role="group"
+                                aria-label={item.pregunta}
+                              >
+                                {NIVELES_PRIORIDAD.map((n) => {
+                                  const activo = prefPuntaje[item.campo] === n.valor;
+                                  return (
+                                    <button
+                                      key={n.valor}
+                                      type="button"
+                                      aria-pressed={activo}
+                                      onClick={() => actualizarPrefPuntaje(item.campo, n.valor)}
+                                      className={cx(
+                                        "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
+                                        activo
+                                          ? "border-accent bg-accent text-accent-fg"
+                                          : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                      )}
+                                    >
+                                      {n.etiqueta}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+
+                          <div className="space-y-1">
+                            <span className="text-[12px] font-semibold text-fg">
+                              Día libre preferido
+                            </span>
+                            <div
+                              className="grid grid-cols-3 gap-1"
+                              role="group"
+                              aria-label="Día libre preferido"
+                            >
+                              {(
+                                [
+                                  ["VI", "Viernes"],
+                                  ["LU", "Lunes"],
+                                  ["ninguno", "Me da igual"],
+                                ] as const
+                              ).map(([val, label]) => {
+                                const activo = prefPuntaje.diaLibrePreferido === val;
+                                return (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    aria-pressed={activo}
+                                    onClick={() => actualizarPrefPuntaje("diaLibrePreferido", val)}
+                                    className={cx(
+                                      "min-h-8 rounded-lg border text-[11.5px] font-bold transition-colors",
+                                      activo
+                                        ? "border-accent bg-accent text-accent-fg"
+                                        : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                    )}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {puntajePersonalizado && (
+                            <div className="border-t border-line pt-2.5">
+                              <Boton
+                                variante="fantasma"
+                                tamano="sm"
+                                className="w-full"
+                                onClick={() =>
+                                  setFiltros((f) => ({
+                                    ...f,
+                                    preferenciasPuntaje: preferenciasPuntajePorDefecto(),
+                                  }))
+                                }
+                              >
+                                Restablecer valores por defecto
+                              </Boton>
+                            </div>
+                          )}
+                        </div>
+                      </Popover>
+                    </>
+                  )}
+
+                  <Popover
+                    ancla={btnFiltrosRef}
+                    abierto={filtrosAbiertos}
+                    onCerrar={() => setFiltrosAbiertos(false)}
+                    ancho={340}
+                    etiqueta="Filtros de horario"
+                  >
+                    <div className="max-h-[75vh] space-y-3 overflow-y-auto p-3.5">
+                      <div>
+                        <label className="label" htmlFor="filtro-sede">
+                          Sede
+                        </label>
+                        <select
+                          id="filtro-sede"
+                          className="input"
+                          value={filtros.sedes.length === 1 ? filtros.sedes[0] : ""}
+                          onChange={(e) =>
+                            setFiltros((f) => ({
+                              ...f,
+                              sedes: e.target.value ? [e.target.value] : [],
+                            }))
+                          }
+                        >
+                          <option value="">Todas las sedes</option>
+                          {sedesDisponibles.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <span className="label">Bloquear días completos</span>
+                        <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6" role="group" aria-label="Bloquear días completos">
+                          {DIAS_SEMANA.map((d) => {
+                            const bloq = Boolean(filtros.diasBloqueados?.includes(d.id));
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                aria-pressed={bloq}
+                                aria-label={bloq ? `Liberar ${d.nombre}` : `Bloquear ${d.nombre}`}
+                                onClick={() => toggleDiaBloqueado(d.id)}
+                                className={cx(
+                                  "min-h-8 rounded-lg border text-[11px] font-bold transition-colors",
+                                  bloq
+                                    ? "border-danger bg-danger-soft text-danger"
+                                    : "border-line bg-surface-2/60 text-fg-2 hover:border-line-strong hover:text-fg",
+                                )}
+                              >
+                                {d.corto}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="label" htmlFor="filtro-desde-bloque">
+                            Desde bloque
+                          </label>
+                          <select
+                            id="filtro-desde-bloque"
+                            className="input"
+                            value={filtros.desdeBloque ?? ""}
+                            onChange={(e) =>
+                              setFiltros((f) => ({
+                                ...f,
+                                desdeBloque: (e.target.value || null) as BloqueId | null,
+                              }))
+                            }
+                          >
+                            <option value="">Cualquiera</option>
+                            {BLOQUES_UDP.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.id} ({b.inicio})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="label" htmlFor="filtro-hasta-bloque">
+                            Hasta bloque
+                          </label>
+                          <select
+                            id="filtro-hasta-bloque"
+                            className="input"
+                            value={filtros.hastaBloque ?? ""}
+                            onChange={(e) =>
+                              setFiltros((f) => ({
+                                ...f,
+                                hastaBloque: (e.target.value || null) as BloqueId | null,
+                              }))
+                            }
+                          >
+                            <option value="">Cualquiera</option>
+                            {BLOQUES_UDP.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.id} ({b.fin})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="label" htmlFor="filtro-max-ventanas">
+                          Máximo de ventanas
+                        </label>
+                        <select
+                          id="filtro-max-ventanas"
+                          className="input"
+                          value={typeof filtros.maxVentanas === "number" ? String(filtros.maxVentanas) : ""}
+                          onChange={(e) =>
+                            setFiltros((f) => ({
+                              ...f,
+                              maxVentanas: e.target.value === "" ? null : Number(e.target.value),
+                            }))
+                          }
+                        >
+                          <option value="">Sin límite</option>
+                          <option value="0">0 ventanas</option>
+                          <option value="1">Hasta 1 ventana</option>
+                          <option value="2">Hasta 2 ventanas</option>
+                          <option value="3">Hasta 3 ventanas</option>
+                          <option value="4">Hasta 4 ventanas</option>
+                          <option value="6">Hasta 6 ventanas</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-2.5 border-t border-line pt-2.5">
+                        <Interruptor
+                          checked={filtros.soloVacantesCarrera}
+                          onChange={(v) => setFiltros((f) => ({ ...f, soloVacantesCarrera: v }))}
+                          etiqueta="Solo vacantes de carrera"
+                          descripcion="Oculta secciones duplicadas de Formación General"
+                        />
+
+                        <Interruptor
+                          checked={filtros.soloConVacantes}
+                          onChange={(v) => setFiltros((f) => ({ ...f, soloConVacantes: v }))}
+                          etiqueta="Solo con vacantes > 0"
+                        />
+
+                        <Interruptor
+                          checked={filtros.ignorarAyudantiaOpcional}
+                          onChange={(v) =>
+                            setFiltros((f) => ({ ...f, ignorarAyudantiaOpcional: v }))
+                          }
+                          etiqueta="Ignorar ayudantías opcionales"
+                          descripcion="Permite topes solo con ayudantías opcionales"
+                        />
+
+                        <Interruptor
+                          checked={Boolean(filtros.ignorarAyudantias)}
+                          onChange={(v) =>
+                            setFiltros((f) => ({ ...f, ignorarAyudantias: v }))
+                          }
+                          etiqueta="Ignorar todas las ayudantías"
+                          descripcion="Excluye ayudantías de topes y ventanas"
+                        />
+                      </div>
+
+                      {filtrosActivosCount > 0 && (
+                        <div className="border-t border-line pt-2.5">
+                          <Boton
+                            variante="peligro"
+                            tamano="sm"
+                            className="w-full"
+                            onClick={limpiarFiltrosHorarios}
+                          >
+                            Restablecer filtros ({filtrosActivosCount})
+                          </Boton>
+                        </div>
+                      )}
+                    </div>
+                  </Popover>
+                </div>
 
                 {/* Presets rápidos (1-click, PC + móvil) */}
                 <div
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                   role="group"
-                  aria-label="Presets rápidos de horario"
+                  aria-label="Atajos rápidos de horario"
                 >
                   {PRESETS_RAPIDOS_UI.map((p) => {
                     const activo = presetActivo(p.id);
@@ -1421,7 +1578,7 @@ export function Horarios() {
                         title={p.descripcion}
                         onClick={() => togglePresetGod(p.id)}
                         className={cx(
-                          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-colors",
+                          "inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-bold transition-colors",
                           activo
                             ? "border-accent bg-accent text-accent-fg shadow-soft"
                             : "border-line-strong bg-surface text-fg-2 hover:border-accent/50 hover:text-fg",
@@ -1433,6 +1590,115 @@ export function Horarios() {
                     );
                   })}
                 </div>
+
+                {/* Barra prominente de Opciones guardadas (guardar y comparar en 1 clic junto a la grilla) */}
+                {modo !== "simular" && (seccionesActivas.length > 0 || favoritos.length > 0) && (
+                  <div className="rounded-2xl border border-line bg-surface-2/50 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Bookmark aria-hidden="true" className="size-4 text-accent" />
+                        <span className="text-[12.5px] font-bold text-fg">
+                          Opciones guardadas
+                        </span>
+                        <span className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[11px] font-bold text-fg-2 tabular">
+                          {favoritos.length}
+                        </span>
+                      </div>
+
+                      {seccionesActivas.length > 0 && (
+                        esFavoritoActual ? (
+                          <Insignia tono="ok" icono={<Check className="size-3.5" />}>
+                            Opción actual guardada
+                          </Insignia>
+                        ) : (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              guardarOpcion();
+                            }}
+                            className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:flex-initial"
+                          >
+                            <input
+                              type="text"
+                              value={nombreOpcion}
+                              onChange={(e) => setNombreOpcion(e.target.value)}
+                              placeholder={`Nombre (ej. Opción ${favoritos.length + 1}, Sin viernes)`}
+                              aria-label="Nombre para guardar esta opción de horario"
+                              className="input min-w-0 flex-1 py-1 text-[12px] sm:w-56 sm:flex-initial"
+                            />
+                            <Boton
+                              type="submit"
+                              variante="primario"
+                              tamano="sm"
+                              icono={<BookmarkPlus className="size-3.5" />}
+                            >
+                              Guardar opción
+                            </Boton>
+                          </form>
+                        )
+                      )}
+                    </div>
+
+                    {favoritos.length > 0 ? (
+                      <div
+                        className="mt-2.5 flex flex-wrap items-center gap-1.5"
+                        role="list"
+                        aria-label="Opciones de horario guardadas"
+                      >
+                        {favoritos.map((fav) => {
+                          const activa = fav.id === idActual;
+                          const detalle = fav.resumen
+                            ? `${fav.resumen.ventanas}v · ${fav.resumen.diasConClases}d · ${fav.resumen.puntajeGod}pts`
+                            : `${fav.paquetes.length} sec.`;
+                          return (
+                            <div
+                              key={fav.id}
+                              role="listitem"
+                              className={cx(
+                                "inline-flex max-w-full items-center gap-1 rounded-full border pl-3 pr-1 py-1 text-[12px] transition-colors",
+                                activa
+                                  ? "border-accent bg-accent-soft text-accent"
+                                  : "border-line-strong bg-surface text-fg hover:border-accent/50",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => cargarFavorito(fav)}
+                                aria-current={activa ? "true" : undefined}
+                                title={`Cargar opción "${fav.nombre}" para comparar`}
+                                className="flex min-w-0 items-center gap-1.5 text-left"
+                              >
+                                <span className="truncate font-bold">{fav.nombre}</span>
+                                <span
+                                  className={cx(
+                                    "shrink-0 font-mono text-[10.5px] tabular",
+                                    activa ? "text-accent/85" : "text-fg-3",
+                                  )}
+                                >
+                                  {detalle}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFavoritos((prev) => prev.filter((f) => f.id !== fav.id))
+                                }
+                                aria-label={`Eliminar opción ${fav.nombre}`}
+                                className="grid size-6 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
+                              >
+                                <X aria-hidden="true" className="size-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-1.5 text-[11.5px] text-fg-3">
+                        Guarda combinaciones con nombre para compararlas en 1 clic junto a la grilla.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Resumen de filtros activos (removibles en 1 clic) */}
                 {filtrosActivosCount > 0 && (
@@ -1563,12 +1829,40 @@ export function Horarios() {
                     {!metricasActivas.todasConVacantes && (
                       <Insignia tono="warn">Incluye sec. sin vacantes</Insignia>
                     )}
+                    {topesAyudantia.length > 0 && (
+                      <Insignia tono="warn" icono={<AlertTriangle className="size-3.5" />}>
+                        {topesAyudantia.length}{" "}
+                        {topesAyudantia.length === 1 ? "tope en ayudantía" : "topes en ayudantía"}
+                      </Insignia>
+                    )}
                     {modo === "auto" && resultadoAuto.horarios.length > 1 && (
                       <span className="ml-auto hidden items-center gap-1 text-[11.5px] text-fg-3 sm:inline-flex">
                         <ArrowLeft className="size-3" />
                         <ArrowRight className="size-3" /> para explorar
                       </span>
                     )}
+                  </div>
+                )}
+
+                {/* Alerta de topes permitidos en Modo Ayudante */}
+                {modo !== "simular" && topesAyudantia.length > 0 && (
+                  <div role="status" aria-live="polite">
+                    <Aviso tono="warn" icono={<AlertTriangle className="size-4" />}>
+                      <div className="space-y-1">
+                        <p className="font-bold">
+                          {topesAyudantia.length === 1
+                            ? "Tope en ayudantía detectado (permitido para casos especiales)"
+                            : `${topesAyudantia.length} topes en ayudantía detectados (permitidos para casos especiales)`}
+                        </p>
+                        <ul className="list-disc space-y-0.5 pl-4 text-[12px]">
+                          {topesAyudantia.map((t, idx) => (
+                            <li key={`${t.ayudantia.paquete}-${t.con.paquete}-${t.dia}-${t.bloque}-${idx}`}>
+                              Tope en ayudantía: {t.mensaje}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </Aviso>
                   </div>
                 )}
 
@@ -1732,7 +2026,7 @@ export function Horarios() {
               </section>
             </div>
 
-            {/* Panel de resumen de paquetes y favoritos */}
+            {/* Panel de resumen de paquetes */}
             <div className={cx(pestanaMovil === "paquetes" ? "block" : "hidden lg:block")}>
               <PanelResumen
                 secciones={seccionesActivas}
@@ -1743,14 +2037,10 @@ export function Horarios() {
                 horariosAuto={modo === "auto" ? resultadoAuto.horarios : undefined}
                 indiceAuto={indiceSeguro}
                 onCambiarIndiceAuto={setIndiceAuto}
-                favoritos={favoritos}
                 esFavoritoActual={esFavoritoActual}
                 onToggleFavorito={toggleFavorito}
-                onCargarFavorito={cargarFavorito}
-                onEliminarFavorito={(id) =>
-                  setFavoritos((prev) => prev.filter((f) => f.id !== id))
-                }
                 onLlevarANotas={llevarANotas}
+                topesAyudantia={topesAyudantia}
               />
             </div>
           </div>

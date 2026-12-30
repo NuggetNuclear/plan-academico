@@ -261,7 +261,7 @@ function SelectorTema() {
       <BotonIcono ref={ref} etiqueta="Cambiar tema y colores" onClick={() => setAbierto((v) => !v)} aria-haspopup="dialog" aria-expanded={abierto}>
         {oscuro ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
       </BotonIcono>
-      <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={284} className="p-3">
+      <Popover ancla={ref} abierto={abierto} onCerrar={() => setAbierto(false)} ancho={284} etiqueta="Tema y colores" className="p-3">
         <div className="space-y-3">
           <div>
             <p className="mb-1.5 text-[11px] font-bold tracking-wide text-fg-3 uppercase">Modo</p>

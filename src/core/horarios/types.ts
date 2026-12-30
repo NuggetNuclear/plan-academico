@@ -159,9 +159,31 @@ export interface HorarioGenerado {
   metricas: MetricasHorario;
 }
 
+export interface TopeAyudantia {
+  /** Sección de ayudantía que genera el tope. */
+  ayudantia: SeccionOferta;
+  /** Otra sección con la que choca (ramo regular u otra sección de ayudantía). */
+  con: SeccionOferta;
+  dia: DiaSemana;
+  bloque: BloqueId;
+  /** true si el tope ocurre entre dos secciones de ayudantía. */
+  entreAyudantias: boolean;
+  /** Mensaje legible del tope (ej. "CIT2007 S1 choca con CIT3000 en MI-D"). */
+  mensaje: string;
+}
+
 export interface HorarioFavorito {
   id: string;
   nombre: string;
   fecha: string;
   paquetes: string[];
+  /** Paquetes de postulación a ayudantía incluidos en esta opción. */
+  ayudantiasPaquetes?: string[];
+  /** Métricas rápidas guardadas para comparar opciones sin recalcular. */
+  resumen?: {
+    ventanas: number;
+    diasConClases: number;
+    puntajeGod: number;
+    totalRamos: number;
+  };
 }

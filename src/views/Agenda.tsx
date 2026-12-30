@@ -1,7 +1,7 @@
 import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, PenLine, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { evaluacionesConFecha, evaluacionesPendientes, diasHasta, generarICS, hoyISO, type Evaluacion } from "../core/calendar";
-import { fmtNota, fmtPct, plural } from "../core/format";
+import { fmtNota, fmtPct, LOCALE, plural } from "../core/format";
 import type { Periodo } from "../core/state";
 import { descargarArchivo } from "../store/respaldo";
 import { useCtx } from "../store/app";
@@ -13,15 +13,15 @@ const fecha = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
-const FMT_DIA = new Intl.DateTimeFormat("es-CL", { weekday: "short" });
-const FMT_MES = new Intl.DateTimeFormat("es-CL", { month: "short" });
-const FMT_LARGO = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long" });
+const FMT_DIA = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
+const FMT_MES = new Intl.DateTimeFormat(LOCALE, { month: "short" });
+const FMT_LARGO = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 const cuando = (d: number) => (d === 0 ? "Hoy" : d === 1 ? "Mañana" : d === -1 ? "Ayer" : d < 0 ? `Hace ${-d} días` : `En ${d} días`);
 
 /** Filtro por ramo y si se muestran las ya registradas: se conservan al cambiar de sección. */
 let recordado: { ramo: string; rendidas: boolean; vista: "lista" | "mes"; mes: string | null } = { ramo: "", rendidas: false, vista: "lista", mes: null };
 
-const FMT_TITULO_MES = new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric" });
+const FMT_TITULO_MES = new Intl.DateTimeFormat(LOCALE, { month: "long", year: "numeric" });
 const DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 const iso = (d: Date) => hoyISO(d);
 

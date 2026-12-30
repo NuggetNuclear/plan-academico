@@ -60,16 +60,31 @@ export function analizarRamoEnMalla(ctx: Ctx, ramoOferta: RamoOferta, apr = apro
     };
   }
 
-  // 2. Electivos profesionales (CIT33xx Informática / CIT34xx Telecomunicaciones)
-  const grupo = grupoLibre(clave);
-  if (grupo === "ELEC-INF" || grupo === "ELEC-TEL") {
-    const area = grupo === "ELEC-INF" ? "Informática" : "Telecomunicaciones";
+  // 2. Electivos profesionales (CIT33xx/CIT37xx Informática, CIT34xx/CIT38xx Telecomunicaciones, históricos o MCI)
+  const codigosMalla = new Set(mapa.porCodigo.keys());
+  const grupo = mapa.porCodigo.has(clave) ? null : grupoLibre(clave, "", ramoOferta.nombre, codigosMalla);
+  if (grupo === "ELEC-INF" || grupo === "ELEC-TEL" || grupo === "ELEC") {
     const casillas = mapa.casillas[grupo];
     const libres = casillas.filter((id) => !apr.has(id));
+    const mallaId = libres[0] ?? casillas[0];
+    const semestreMalla = (mallaId ? ctx.cur.map[mallaId]?.semestre : undefined) ?? 9;
+    if (grupo === "ELEC") {
+      return {
+        estado: "electivo",
+        mallaId,
+        semestreMalla,
+        etiqueta: "Electivo",
+        detalle: libres.length
+          ? `Te quedan ${libres.length} casilla(s) de electivo profesional.`
+          : "Ya completaste tus electivos profesionales.",
+        esElectivo: true,
+      };
+    }
+    const area = grupo === "ELEC-INF" ? "Informática" : "Telecomunicaciones";
     return {
       estado: "electivo",
-      mallaId: libres[0] ?? casillas[0],
-      semestreMalla: 9,
+      mallaId,
+      semestreMalla,
       etiqueta: `Electivo ${grupo === "ELEC-INF" ? "FI" : "TIC"}`,
       detalle: libres.length
         ? `Te quedan ${libres.length} casilla(s) de electivo de ${area}.`

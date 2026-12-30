@@ -33,9 +33,9 @@ export function romanoANumero(r: string): number {
 }
 
 const REGEX_ESTADO = /\b(NO\s+CURSADO|APROBADO|REPROBADO|INSCRITO|CONVALIDADO|HOMOLOGADO|EXIMIDO)\b/;
-const REGEX_RAMO = /^([A-Z][A-Z0-9_]{3,})\s+(.+)$/;
+const REGEX_RAMO = /^([A-Z][A-Z0-9_-]{3,})\s+(.+)$/;
 const REGEX_SEMESTRE = /^([IVX]+)\s+Semestre$/i;
-const REGEX_REAL = /^([A-Z]{3}\d{3,})\s*-\s*(.+)$/;
+const REGEX_REAL = /^([A-Z]{2,4}-?\d{3,})\s*-\s*(.+)$/;
 const REGEX_FIN = /^(Estado m[oó]dulos|APROBADOS\b|REPROBADOS\b|INSCRITOS\b|A considerar)/i;
 
 const fechaISO = (dmy: string) => {
@@ -92,10 +92,10 @@ export function parsearAvance(lineas: string[]): AvanceCurricular {
       continue;
     }
 
-    // Línea de detalle bajo un curso de formación general: «CFG5095 - AI LANDSCAPES…» (puede seguir en otra línea).
+    // Línea de detalle bajo un curso de formación general o electivo: «CFG5095 - AI LANDSCAPES…» (puede seguir en otra línea).
     const real = REGEX_REAL.exec(linea);
     if (real && ultimo && !ultimo.real) {
-      ultimo.real = { codigo: real[1], nombre: real[2].trim() };
+      ultimo.real = { codigo: real[1].replace(/-/g, ""), nombre: real[2].trim() };
       completandoNombre = true;
       continue;
     }

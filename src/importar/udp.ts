@@ -1,5 +1,6 @@
 // Piezas comunes de la importación desde los reportes de la UDP (Avance curricular y
 // Trabajo académico del estudiante). Todo es puro: no toca el estado ni el navegador.
+import { clasificarElectivoEIT } from "../core/electivosEIT";
 import { normalizarTexto } from "../core/format";
 import type { RamoDef } from "../core/types";
 import type { Curriculum } from "../core/curriculum";
@@ -47,18 +48,13 @@ const REGEX_CFG = /^CFG\d{3,}$/;
 const REGEX_ELECTIVO_PLACEHOLDER = /^CITOPT(INF|TEL)(\d)$/;
 
 /**
- * Los electivos reales llevan códigos CIT33xx (informática) o CIT34xx (telecomunicaciones).
- * Si el código no lo dice, el campo «Tipo» del Excel («Electivo…») al menos separa los electivos del resto.
+ * Los electivos reales llevan códigos CIT33xx/CIT37xx (informática), CIT34xx/CIT38xx
+ * (telecomunicaciones), códigos históricos CIT3xxx/CIT4xxx/MCI o tipo Electivo/Optativo/Profundización.
  */
-export function grupoLibre(codigo: string, tipo = ""): GrupoLibre | null {
+export function grupoLibre(codigo: string, tipo = "", nombre = "", codigosMalla?: ReadonlySet<string>): GrupoLibre | null {
   const c = claveCodigo(codigo);
   if (REGEX_FG.test(c) || REGEX_CFG.test(c) || /formacion\s*general/.test(normalizarTexto(tipo))) return "CFG";
-  const ph = REGEX_ELECTIVO_PLACEHOLDER.exec(c);
-  if (ph) return ph[1] === "INF" ? "ELEC-INF" : "ELEC-TEL";
-  if (/^CIT33\d{2}$/.test(c)) return "ELEC-INF";
-  if (/^CIT34\d{2}$/.test(c)) return "ELEC-TEL";
-  if (/electiv|optativ/.test(normalizarTexto(tipo))) return "ELEC";
-  return null;
+  return clasificarElectivoEIT(c, { tipo, nombre, codigosMalla });
 }
 
 export interface MapaMalla {
@@ -100,6 +96,10 @@ export function casillaFija(mapa: MapaMalla, codigo: string): string | null {
   if (fg) return mapa.casillas.CFG[Number(fg[1]) - 1] ?? null;
   const ph = REGEX_ELECTIVO_PLACEHOLDER.exec(c);
   if (ph) return mapa.casillas[ph[1] === "INF" ? "ELEC-INF" : "ELEC-TEL"][Number(ph[2]) - 1] ?? null;
+  for (const lista of Object.values(mapa.casillas)) {
+    const match = lista.find((id) => claveCodigo(id) === c);
+    if (match) return match;
+  }
   return null;
 }
 

@@ -1,4 +1,4 @@
-import { Ban, Calendar, Clock, Eye, EyeOff, Grid2x2, List } from "lucide-react";
+import { AlertTriangle, Ban, Calendar, Clock, Eye, EyeOff, Grid2x2, List } from "lucide-react";
 import { useMemo, useState } from "react";
 import { claveBloque } from "../../core/horarios/motor";
 import {
@@ -241,7 +241,17 @@ export function GrillaHorario({
                       {items.map(({ sec, ev, color, esCatedraRef }, idx) => {
                         const topaCatedraRef =
                           Boolean(esCatedraRef) &&
-                          items.some((o) => !o.esCatedraRef && o.sec.codigo !== sec.codigo);
+                          items.some((o) => !o.esCatedraRef && o.sec.paquete !== sec.paquete);
+                        const activosEnCelda = items.filter(
+                          (o) =>
+                            !o.esCatedraRef &&
+                            (Boolean(o.sec.esPostulacionAyudante) || !esEventoGris(o.sec.codigo, o.ev.tipo)),
+                        );
+                        const enTopeAyudantia =
+                          !esCatedraRef &&
+                          activosEnCelda.length > 1 &&
+                          activosEnCelda.some((o) => Boolean(o.sec.esPostulacionAyudante)) &&
+                          (Boolean(sec.esPostulacionAyudante) || !esEventoGris(sec.codigo, ev.tipo));
                         const tag = esCatedraRef
                           ? topaCatedraRef
                             ? "Cát. (topa)"
@@ -255,7 +265,7 @@ export function GrillaHorario({
                             key={`${sec.paquete}-${esCatedraRef ? "ref" : "act"}-${idx}`}
                             type="button"
                             onClick={() => onClickRamo?.(sec.codigo)}
-                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
+                            aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${enTopeAyudantia ? ", con tope en ayudantía" : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${diaActivoNombre} bloque ${b.id}. Ver secciones`}
                             style={
                               gris
                                 ? undefined
@@ -269,11 +279,13 @@ export function GrillaHorario({
                               "flex w-full flex-col rounded-xl border border-l-[3.5px] px-3 py-2 text-left transition-transform active:scale-[0.99]",
                               topaCatedraRef
                                 ? "border-dashed border-warn/60 border-l-warn bg-warn-soft/50"
-                                : gris && "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75",
+                                : gris
+                                  ? "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75"
+                                  : enTopeAyudantia && "ring-1 ring-warn/70",
                             )}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="flex items-center gap-1.5">
+                              <span className="flex flex-wrap items-center gap-1.5">
                                 <span
                                   className={cx("font-mono text-[12px] font-extrabold", topaCatedraRef ? "text-warn" : gris && "text-fg-3")}
                                   style={gris ? undefined : { color }}
@@ -286,6 +298,11 @@ export function GrillaHorario({
                                 {tag && (
                                   <span className={cx("rounded-full px-1.5 py-0.5 text-[10px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
                                     {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
+                                  </span>
+                                )}
+                                {enTopeAyudantia && sec.esPostulacionAyudante && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn">
+                                    <AlertTriangle aria-hidden="true" className="size-2.5" /> Tope
                                   </span>
                                 )}
                               </span>
@@ -396,7 +413,17 @@ export function GrillaHorario({
                           {items.map(({ sec, ev, color, esCatedraRef }, idx) => {
                             const topaCatedraRef =
                               Boolean(esCatedraRef) &&
-                              items.some((o) => !o.esCatedraRef && o.sec.codigo !== sec.codigo);
+                              items.some((o) => !o.esCatedraRef && o.sec.paquete !== sec.paquete);
+                            const activosEnCelda = items.filter(
+                              (o) =>
+                                !o.esCatedraRef &&
+                                (Boolean(o.sec.esPostulacionAyudante) || !esEventoGris(o.sec.codigo, o.ev.tipo)),
+                            );
+                            const enTopeAyudantia =
+                              !esCatedraRef &&
+                              activosEnCelda.length > 1 &&
+                              activosEnCelda.some((o) => Boolean(o.sec.esPostulacionAyudante)) &&
+                              (Boolean(sec.esPostulacionAyudante) || !esEventoGris(sec.codigo, ev.tipo));
                             const tag = esCatedraRef
                               ? topaCatedraRef
                                 ? "Cát. (topa)"
@@ -411,8 +438,8 @@ export function GrillaHorario({
                                 key={`${sec.paquete}-${esCatedraRef ? "ref" : "act"}-${idx}`}
                                 type="button"
                                 onClick={() => onClickRamo?.(sec.codigo)}
-                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
-                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${esCatedraRef ? (topaCatedraRef ? " · Cátedra de referencia (topa con tus clases)" : " · Cátedra de referencia") : gris ? " · Ignorada" : ""}${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
+                                aria-label={`${sec.codigo} ${sec.nombre}, ${sec.seccion}${tag ? `, ${tag}` : ""}${enTopeAyudantia ? ", con tope en ayudantía" : ""}${gris && !esCatedraRef ? ", ayudantía ignorada" : ""}, ${d.nombre} bloque ${b.id}. Ver secciones`}
+                                title={`${sec.codigo} ${sec.nombre} · ${sec.seccion} (${ev.descripcion})${enTopeAyudantia ? " · Tope permitido en ayudantía" : ""}${esCatedraRef ? (topaCatedraRef ? " · Cátedra de referencia (topa con tus clases)" : " · Cátedra de referencia") : gris ? " · Ignorada" : ""}${ev.profesor ? ` · Prof. ${ev.profesor}` : ""}`}
                                 style={
                                   gris
                                     ? undefined
@@ -428,7 +455,9 @@ export function GrillaHorario({
                                     ? "border-dashed border-warn/60 border-l-warn bg-warn-soft/50"
                                     : gris
                                       ? "border-dashed border-line-strong border-l-fg-3/50 bg-surface-2/85 opacity-75"
-                                      : opcional && "border-dashed",
+                                      : enTopeAyudantia
+                                        ? "ring-1 ring-warn/70"
+                                        : opcional && "border-dashed",
                                 )}
                               >
                                 <div className="flex items-center justify-between gap-1">
@@ -449,10 +478,15 @@ export function GrillaHorario({
                                   {sec.nombre}
                                 </p>
                                 <div className="mt-1 flex items-center justify-between gap-1">
-                                  <div className="flex min-w-0 items-center gap-1">
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1">
                                     {tag && (
                                       <span className={cx("shrink-0 rounded px-1 py-px text-[9.5px] font-semibold", topaCatedraRef ? "bg-warn-soft text-warn" : "bg-surface/80 text-fg-2")}>
                                         {gris && !esCatedraRef ? `${tag} (ign.)` : tag}
+                                      </span>
+                                    )}
+                                    {enTopeAyudantia && sec.esPostulacionAyudante && (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-bold text-warn">
+                                        <AlertTriangle aria-hidden="true" className="size-2.5" /> Tope
                                       </span>
                                     )}
                                     {(!tag || ev.tipo === "laboratorio") && (ev.profesor || sec.profesor) && (

@@ -94,7 +94,11 @@ interface Props {
   incluirLabAyudante: boolean;
   onToggleIncluirLabAyudante: (v: boolean) => void;
   ayudantiasSeleccionadas: string[];
+  ayudantiasPaquetes: Record<string, string[]>;
   onToggleAyudantia: (codigo: string) => void;
+  onTogglePaqueteAyudantia: (codigo: string, paquete: string) => void;
+  /** Todas las secciones actualmente visibles en la grilla (para alertar topes en Modo Ayudante). */
+  seccionesActivas: SeccionOferta[];
   onIrAMalla: () => void;
 }
 
@@ -135,7 +139,10 @@ export function SelectorRamos({
   incluirLabAyudante,
   onToggleIncluirLabAyudante,
   ayudantiasSeleccionadas,
+  ayudantiasPaquetes,
   onToggleAyudantia,
+  onTogglePaqueteAyudantia,
+  seccionesActivas,
   onIrAMalla,
 }: Props) {
   const [busqueda, setBusqueda] = useState("");
@@ -359,13 +366,30 @@ export function SelectorRamos({
               const info = infoPorCodigo.get(ramo.codigo);
               const expandido = ramoExpandido === ramo.codigo;
               const fija = filtros.seccionesFijas[ramo.codigo];
-              const elegibles = filtrarSeccionesRamo(ramo, {
-                ...filtros,
-                seccionesFijas: {},
-                paquetesExcluidos: [],
-              });
+              const elegibles = esAyudante
+                ? filtrarSeccionesRamo(ramo, {
+                    ...filtros,
+                    soloConVacantes: false,
+                    bloquesBloqueados: [],
+                    diasBloqueados: [],
+                    desdeBloque: null,
+                    hastaBloque: null,
+                    presets: [],
+                    seccionesFijas: {},
+                    paquetesExcluidos: [],
+                  })
+                : filtrarSeccionesRamo(ramo, {
+                    ...filtros,
+                    seccionesFijas: {},
+                    paquetesExcluidos: [],
+                  });
               const excluidosSet = new Set(filtros.paquetesExcluidos);
               const elegidaManual = seleccionManual[ramo.codigo];
+              const paqsAyudSeleccionados = esAyudante ? (ayudantiasPaquetes[ramo.codigo] ?? []) : [];
+              const paqsAyudSet = new Set(paqsAyudSeleccionados);
+              const seccionesRegularesManuales = seccionesManualesActivas.filter(
+                (s) => !s.esPostulacionAyudante,
+              );
               const tieneAyudantia = !esAyudante && ramo.secciones.some((s) =>
                 s.bloques.some((b) => b.tipo === "ayudantia" || b.tipo === "ayudantia_opcional"),
               );
@@ -397,9 +421,23 @@ export function SelectorRamos({
                           {ramo.codigo}
                         </span>
                         {esAyudante ? (
-                          <span className="inline-flex items-center rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent">
-                            Ayudante
-                          </span>
+                          <>
+                            <span className="inline-flex items-center rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent">
+                              Ayudante
+                            </span>
+                            <span
+                              className={cx(
+                                "inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-bold tabular",
+                                paqsAyudSeleccionados.length > 0
+                                  ? "bg-surface-2 text-fg-2"
+                                  : "bg-warn-soft text-warn",
+                              )}
+                            >
+                              {paqsAyudSeleccionados.length > 0
+                                ? `${paqsAyudSeleccionados.length} ${paqsAyudSeleccionados.length === 1 ? "sec." : "secs."}`
+                                : "Sin sec."}
+                            </span>
+                          </>
                         ) : (
                           <span className="text-[11px] font-semibold text-fg-3 tabular">
                             {ramo.creditos} cr
@@ -475,7 +513,12 @@ export function SelectorRamos({
                           </button>
                         </div>
                       )}
-                      {info?.detalle && (
+                      {esAyudante && (
+                        <p className="mb-2 rounded-xl bg-accent-soft/60 px-2.5 py-1.5 text-[11px] font-medium text-fg-2">
+                          Marca una o más secciones a las que postulas. Se permiten topes (se mostrarán con alerta en la grilla).
+                        </p>
+                      )}
+                      {info?.detalle && !esAyudante && (
                         <p className="mb-2 rounded-xl bg-surface-2 px-2.5 py-1.5 text-[11.5px] text-fg-2">
                           {info.detalle}
                         </p>
@@ -490,17 +533,100 @@ export function SelectorRamos({
                             const esFija = fija === sec.paquete;
                             const excluida = excluidosSet.has(sec.paquete);
                             const esManualActiva = elegidaManual === sec.paquete;
+                            const esAyudMarcada = esAyudante && paqsAyudSet.has(sec.paquete);
                             const profLab = profesorLabDeSeccion(sec.bloques);
                             const topeManual =
-                              modo === "manual"
+                              !esAyudante && modo === "manual"
                                 ? verificarTopeSeccion(
-                                    seccionesManualesActivas,
+                                    seccionesRegularesManuales,
                                     sec,
                                     filtros.ignorarAyudantiaOpcional,
                                     Boolean(filtros.ignorarAyudantias),
                                     filtros.ignorarAyudantiasRamos,
                                   )
                                 : { tope: false };
+                            const topeAyudante = esAyudante
+                              ? verificarTopeSeccion(
+                                  seccionesActivas,
+                                  sec,
+                                  filtros.ignorarAyudantiaOpcional,
+                                  Boolean(filtros.ignorarAyudantias),
+                                  filtros.ignorarAyudantiasRamos,
+                                )
+                              : { tope: false };
+
+                            if (esAyudante) {
+                              return (
+                                <button
+                                  key={sec.paquete}
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={esAyudMarcada}
+                                  aria-label={`${sec.seccion} de ${ramo.nombre} (${sec.paquete})`}
+                                  onMouseEnter={() => onHoverSeccion(sec)}
+                                  onMouseLeave={() => onHoverSeccion(null)}
+                                  onClick={() => onTogglePaqueteAyudantia(ramo.codigo, sec.paquete)}
+                                  className={cx(
+                                    "flex w-full items-start gap-2.5 rounded-xl border px-2.5 py-2 text-left text-[11.5px] transition-colors",
+                                    esAyudMarcada
+                                      ? topeAyudante.tope
+                                        ? "border-warn bg-warn-soft/40"
+                                        : "border-accent bg-accent-soft/80"
+                                      : "border-line bg-surface hover:border-line-strong",
+                                  )}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={cx(
+                                      "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+                                      esAyudMarcada
+                                        ? topeAyudante.tope
+                                          ? "border-warn bg-warn text-white"
+                                          : "border-accent bg-accent text-accent-fg"
+                                        : "border-line-strong bg-surface",
+                                    )}
+                                  >
+                                    {esAyudMarcada && <Check className="size-3" />}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-bold text-fg">{sec.seccion}</span>
+                                      <span className="font-mono text-[10.5px] text-fg-3">
+                                        {sec.paquete}
+                                      </span>
+                                      {sec.sede !== "S-SANTIAGO" && (
+                                        <span className="rounded-full bg-warn-soft px-1.5 py-px text-[9.5px] font-bold text-warn">
+                                          {sec.sede.replace("S-", "")}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="truncate text-[11px] text-fg-2">
+                                      {sec.profesor || "Docente por definir"}
+                                    </p>
+                                    <p className="truncate font-mono text-[10px] text-fg-3">
+                                      Ayud.: {resumenBloques(sec.bloques)}
+                                    </p>
+                                    {sec.bloquesCatedraRef && sec.bloquesCatedraRef.length > 0 && (
+                                      <p className="truncate font-mono text-[10px] text-fg-3/80">
+                                        Cát. ref.: {resumenBloques(sec.bloquesCatedraRef)}
+                                      </p>
+                                    )}
+                                    {topeAyudante.tope && (
+                                      <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-semibold text-warn">
+                                        <AlertTriangle aria-hidden="true" className="size-3 shrink-0" />
+                                        <span>
+                                          Tope con {topeAyudante.con?.codigo}
+                                          {topeAyudante.dia && topeAyudante.bloque
+                                            ? ` (${topeAyudante.dia}-${topeAyudante.bloque})`
+                                            : ""}
+                                          {" · permitido"}
+                                        </span>
+                                      </p>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            }
 
                             return (
                               <div
@@ -518,14 +644,7 @@ export function SelectorRamos({
                                         : "border-line bg-surface hover:border-line-strong",
                                 )}
                               >
-                                <div
-                                  className="min-w-0 flex-1"
-                                  onClick={() => {
-                                    if (modo === "manual" && !topeManual.tope) {
-                                      onElegirSeccionManual(ramo.codigo, sec.paquete);
-                                    }
-                                  }}
-                                >
+                                <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-bold text-fg">{sec.seccion}</span>
                                     <span className="font-mono text-[10.5px] text-fg-3">

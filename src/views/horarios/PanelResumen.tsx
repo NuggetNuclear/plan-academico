@@ -1,11 +1,11 @@
 import {
+  AlertTriangle,
+  Bookmark,
   CalendarPlus,
   Check,
   Copy,
   NotebookPen,
   Printer,
-  Star,
-  Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -16,9 +16,9 @@ import {
 import { alternativasDeSeccion } from "../../core/horarios/motor";
 import type { InfoRamoOferta } from "../../core/horarios/malla";
 import type {
-  HorarioFavorito,
   HorarioGenerado,
   SeccionOferta,
+  TopeAyudantia,
 } from "../../core/horarios/types";
 import { toast } from "../../store/ui";
 import { Boton, Insignia, cx } from "../../ui/primitives";
@@ -34,12 +34,10 @@ interface Props {
   horariosAuto?: HorarioGenerado[];
   indiceAuto?: number;
   onCambiarIndiceAuto?: (idx: number) => void;
-  favoritos: HorarioFavorito[];
   esFavoritoActual: boolean;
   onToggleFavorito: () => void;
-  onCargarFavorito: (fav: HorarioFavorito) => void;
-  onEliminarFavorito: (id: string) => void;
   onLlevarANotas: () => void;
+  topesAyudantia?: TopeAyudantia[];
 }
 
 export function PanelResumen({
@@ -51,12 +49,10 @@ export function PanelResumen({
   horariosAuto,
   indiceAuto = 0,
   onCambiarIndiceAuto,
-  favoritos,
   esFavoritoActual,
   onToggleFavorito,
-  onCargarFavorito,
-  onEliminarFavorito,
   onLlevarANotas,
+  topesAyudantia = [],
 }: Props) {
   const [copiado, setCopiado] = useState(false);
 
@@ -72,7 +68,10 @@ export function PanelResumen({
     }
   };
 
-  const totalCr = secciones.reduce((s, x) => s + x.creditos, 0);
+  const totalCr = secciones.reduce((s, x) => s + (x.esPostulacionAyudante ? 0 : x.creditos), 0);
+  const countRegulares = secciones.filter((s) => !s.esPostulacionAyudante).length;
+  const countAyudantias = secciones.filter((s) => s.esPostulacionAyudante).length;
+  const paquetesConTope = new Set(topesAyudantia.map((t) => t.ayudantia.paquete));
 
   return (
     <div className="space-y-4">
@@ -88,8 +87,11 @@ export function PanelResumen({
                 Códigos listos para copiar y pegar en el portal de inscripción UDP.
               </p>
               <p className="mt-0.5 text-[12.5px] text-fg-2 tabular">
-                {secciones.length} {secciones.length === 1 ? "asignatura" : "asignaturas"} ·{" "}
-                <strong>{totalCr} créditos</strong>
+                {countRegulares} {countRegulares === 1 ? "asignatura" : "asignaturas"}
+                {countAyudantias > 0
+                  ? ` + ${countAyudantias} ${countAyudantias === 1 ? "ayudantía" : "ayudantías"}`
+                  : ""}{" "}
+                · <strong>{totalCr} créditos</strong>
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -114,10 +116,10 @@ export function PanelResumen({
                 variante={esFavoritoActual ? "suave" : "secundario"}
                 tamano="sm"
                 aria-pressed={esFavoritoActual}
-                icono={<Star className={cx("size-4", esFavoritoActual && "fill-current")} />}
+                icono={<Bookmark className={cx("size-4", esFavoritoActual && "fill-current")} />}
                 onClick={onToggleFavorito}
               >
-                {esFavoritoActual ? "Guardado" : "Favorito"}
+                {esFavoritoActual ? "Opción guardada" : "Guardar opción"}
               </Boton>
               <Boton
                 variante="fantasma"
@@ -148,9 +150,10 @@ export function PanelResumen({
             {secciones.map((sec, idxRamo) => {
               const color = colorDeRamo(codigosOrden, sec.codigo);
               const alts =
-                horariosAuto && onCambiarIndiceAuto
+                !sec.esPostulacionAyudante && horariosAuto && onCambiarIndiceAuto
                   ? alternativasDeSeccion(horariosAuto, indiceAuto, idxRamo)
                   : [];
+              const tieneTopeAyud = Boolean(sec.esPostulacionAyudante) && paquetesConTope.has(sec.paquete);
 
               return (
                 <div
@@ -173,6 +176,11 @@ export function PanelResumen({
                           <Insignia tono="acento">Postulación ayudantía</Insignia>
                         ) : (
                           <Insignia tono="neutro">{sec.creditos} cr</Insignia>
+                        )}
+                        {tieneTopeAyud && (
+                          <Insignia tono="warn" icono={<AlertTriangle className="size-3" />}>
+                            Tope permitido
+                          </Insignia>
                         )}
                         {sec.bLearning && <Insignia tono="info">B-Learning</Insignia>}
                         {infoPorCodigo?.get(sec.codigo)?.estado === "bloqueado" && (
@@ -235,45 +243,6 @@ export function PanelResumen({
                 </div>
               );
             })}
-          </div>
-        </section>
-      )}
-
-      {/* ── Favoritos guardados ── */}
-      {favoritos.length > 0 && (
-        <section className="card p-4 sm:p-5">
-          <h2 className="flex items-center gap-2 text-[14px] font-bold text-fg">
-            <Star aria-hidden="true" className="size-4 text-accent" />
-            Horarios favoritos ({favoritos.length})
-          </h2>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {favoritos.map((fav) => (
-              <div
-                key={fav.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2/50 px-3 py-2.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => onCargarFavorito(fav)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="truncate text-[13px] font-bold text-fg hover:text-accent">
-                    {fav.nombre}
-                  </p>
-                  <p className="truncate font-mono text-[11px] text-fg-3">
-                    {fav.paquetes.length} ramos · {fav.fecha}
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onEliminarFavorito(fav.id)}
-                  aria-label={`Eliminar favorito ${fav.nombre}`}
-                  className="grid size-9 shrink-0 place-items-center rounded-full text-fg-3 hover:bg-danger-soft hover:text-danger"
-                >
-                  <Trash2 aria-hidden="true" className="size-4" />
-                </button>
-              </div>
-            ))}
           </div>
         </section>
       )}

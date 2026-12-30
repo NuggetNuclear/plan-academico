@@ -1,7 +1,7 @@
 import { Asterisk, ChevronDown, CircleCheck, CircleX, ClipboardList, Eraser, Flag, GraduationCap, MoreHorizontal, Plus, RotateCcw, Target, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { clavePeriodo, creditosEntrada, esPeriodoActual, nombreEntrada, siglaEntrada, situacionSemestreUDP, type Ctx } from "../../core/academic";
-import { NOTA_APROB, fmtNota, fmtPct, leerNumero, numeroConComa, plural } from "../../core/format";
+import { LOCALE, NOTA_APROB, fmtNota, fmtPct, leerNumero, numeroConComa, plural } from "../../core/format";
 import { calcularRamo, configExamen, indiceExamen, ramoAsegurado, statsCategoria, type Condicion, type InfoExamen } from "../../core/grades";
 import type { ConfigExamen, Entrada, Periodo } from "../../core/state";
 import { useApp, accionDeshacer } from "../../store/app";
@@ -64,7 +64,7 @@ function ayudasExamen(ex: InfoExamen, cfg: ConfigExamen): Ayuda[] {
   return out;
 }
 
-const fechaCorta = (f: string) => new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short" }).format(new Date(f + "T12:00:00"));
+const fechaCorta = (f: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(f + "T12:00:00"));
 
 // ── Tarjeta del ramo ──
 export function RamoCard({ ctx, periodo, entrada, onRegistrar }: { ctx: Ctx; periodo: Periodo; entrada: Entrada; onRegistrar: (seleccion?: SeleccionNota) => void }) {

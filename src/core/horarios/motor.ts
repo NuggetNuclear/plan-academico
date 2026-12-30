@@ -14,6 +14,7 @@ import {
   type PresetGod,
   type RamoOferta,
   type SeccionOferta,
+  type TopeAyudantia,
 } from "./types";
 
 const DIA_IDX: Record<DiaSemana, number> = { LU: 0, MA: 1, MI: 2, JU: 3, VI: 4, SA: 5 };
@@ -199,6 +200,92 @@ export function ramoModoAyudante(ramo: RamoOferta, incluirLaboratorios = false):
     creditos: 0,
     secciones,
   };
+}
+
+/**
+ * Resuelve las secciones de postulación a ayudantía seleccionadas (permite múltiples secciones
+ * del mismo ramo aprobado) a partir de la oferta y el mapa `codigo -> paquetes[]`.
+ */
+export function resolverSeccionesAyudante(
+  ramosPorCodigo: Map<string, RamoOferta>,
+  ayudantiasPaquetes: Record<string, string[]>,
+  incluirLaboratorios = false,
+): SeccionOferta[] {
+  const res: SeccionOferta[] = [];
+  const vistos = new Set<string>();
+  for (const [codigo, paquetes] of Object.entries(ayudantiasPaquetes)) {
+    if (!paquetes?.length) continue;
+    const base = ramosPorCodigo.get(codigo);
+    if (!base) continue;
+    const proy = ramoModoAyudante(base, incluirLaboratorios);
+    const paqSet = new Set(paquetes);
+    for (const sec of proy.secciones) {
+      if (paqSet.has(sec.paquete) && !vistos.has(sec.paquete)) {
+        vistos.add(sec.paquete);
+        res.push(sec);
+      }
+    }
+  }
+  return res;
+}
+
+function etiquetaSeccionCorta(seccion: string): string {
+  return seccion.replace(/Sección\s*/i, "S");
+}
+
+/**
+ * Detecta todos los topes donde participa al menos una sección de Modo Ayudante
+ * (ya sea contra un ramo regular o contra otra sección de ayudantía, incluso del mismo ramo).
+ */
+export function detectarTopesAyudantias(
+  secciones: SeccionOferta[],
+  ignorarAyudantiaOpcional = false,
+  ignorarAyudantias = false,
+  ignorarAyudantiasRamos?: string[],
+): TopeAyudantia[] {
+  const ignSet = ignorarAyudantiasRamos?.length ? new Set(ignorarAyudantiasRamos) : null;
+  const topes: TopeAyudantia[] = [];
+  const vistos = new Set<string>();
+
+  for (let i = 0; i < secciones.length; i++) {
+    const a = secciones[i];
+    for (let j = i + 1; j < secciones.length; j++) {
+      const b = secciones[j];
+      const aEsAyud = Boolean(a.esPostulacionAyudante);
+      const bEsAyud = Boolean(b.esPostulacionAyudante);
+      if (!aEsAyud && !bEsAyud) continue;
+
+      const ayud = aEsAyud ? a : b;
+      const con = aEsAyud ? b : a;
+      const entreAyudantias = aEsAyud && bEsAyud;
+
+      const ignCon = !con.esPostulacionAyudante && (ignorarAyudantias || Boolean(ignSet?.has(con.codigo)));
+      const conMask = mascaraDeSeccion(con, ignorarAyudantiaOpcional, ignCon);
+
+      for (const ev of ayud.bloques) {
+        if ((conMask & bitDeBloque(ev.dia, ev.bloque)) === 0n) continue;
+        const clave = `${ayud.paquete}|${con.paquete}|${ev.dia}-${ev.bloque}`;
+        if (vistos.has(clave)) continue;
+        vistos.add(clave);
+
+        const secAyud = etiquetaSeccionCorta(ayud.seccion);
+        const mensaje = entreAyudantias
+          ? `${ayud.codigo} ${secAyud} choca con ${con.codigo} ${etiquetaSeccionCorta(con.seccion)} (ayud.) en ${ev.dia}-${ev.bloque}`
+          : `${ayud.codigo} ${secAyud} choca con ${con.codigo} en ${ev.dia}-${ev.bloque}`;
+
+        topes.push({
+          ayudantia: ayud,
+          con,
+          dia: ev.dia,
+          bloque: ev.bloque,
+          entreAyudantias,
+          mensaje,
+        });
+      }
+    }
+  }
+
+  return topes;
 }
 
 // ── Presets rápidos GOD (componibles con bloqueos manuales) ──
@@ -851,6 +938,82 @@ export function generarHorarios(
   };
 }
 
+/**
+ * Genera combinaciones de ramos regulares sin topes entre sí y adjunta las secciones de ayudantía
+ * elegidas (permitiendo múltiples secciones del mismo ramo y topes con alerta en vez de descartar).
+ * Prioriza las combinaciones con menos topes de ayudantía.
+ */
+export function generarHorariosConAyudantias(
+  ramosRegulares: RamoOferta[],
+  seccionesAyudante: SeccionOferta[],
+  filtros: FiltrosGenerador,
+  limite = 300,
+): ResultadoGeneracion {
+  if (!seccionesAyudante.length) {
+    return generarHorarios(ramosRegulares, filtros, limite);
+  }
+
+  if (!ramosRegulares.length) {
+    const metricas = calcularMetricas(
+      seccionesAyudante,
+      filtros.ignorarAyudantiaOpcional,
+      Boolean(filtros.ignorarAyudantias),
+      filtros.ignorarAyudantiasRamos,
+      filtros.preferenciasPuntaje,
+    );
+    return {
+      horarios: [
+        {
+          id: seccionesAyudante.map((s) => s.paquete).join("|"),
+          secciones: seccionesAyudante,
+          metricas,
+        },
+      ],
+      totalEncontrados: 1,
+      truncado: false,
+    };
+  }
+
+  const base = generarHorarios(ramosRegulares, filtros, limite);
+  if (!base.horarios.length) return base;
+
+  const conAyud = base.horarios.map((h) => {
+    const secciones = [...h.secciones, ...seccionesAyudante];
+    const metricas = calcularMetricas(
+      secciones,
+      filtros.ignorarAyudantiaOpcional,
+      Boolean(filtros.ignorarAyudantias),
+      filtros.ignorarAyudantiasRamos,
+      filtros.preferenciasPuntaje,
+    );
+    const nTopes = detectarTopesAyudantias(
+      secciones,
+      filtros.ignorarAyudantiaOpcional,
+      Boolean(filtros.ignorarAyudantias),
+      filtros.ignorarAyudantiasRamos,
+    ).length;
+    return {
+      horario: {
+        id: secciones.map((s) => s.paquete).join("|"),
+        secciones,
+        metricas,
+      },
+      nTopes,
+    };
+  });
+
+  conAyud.sort(
+    (a, b) =>
+      a.nTopes - b.nTopes ||
+      compararMetricas(a.horario.metricas, b.horario.metricas, filtros.orden),
+  );
+
+  return {
+    ...base,
+    horarios: conAyud.map((x) => x.horario),
+  };
+}
+
 export interface ResultadoTope {
   tope: boolean;
   con?: SeccionOferta;
@@ -867,11 +1030,12 @@ export function verificarTopeSeccion(
   ignorarAyudantiasRamos?: string[],
 ): ResultadoTope {
   const ignSet = ignorarAyudantiasRamos?.length ? new Set(ignorarAyudantiasRamos) : null;
-  const ignCand = ignorarAyudantias || Boolean(ignSet?.has(candidata.codigo));
+  const ignCand = !candidata.esPostulacionAyudante && (ignorarAyudantias || Boolean(ignSet?.has(candidata.codigo)));
   const candMask = mascaraDeSeccion(candidata, ignorarAyudantiaOpcional, ignCand);
   for (const otra of seccionesActuales) {
-    if (otra.codigo === candidata.codigo) continue;
-    const ignOtra = ignorarAyudantias || Boolean(ignSet?.has(otra.codigo));
+    if (otra.paquete === candidata.paquete) continue;
+    if (!candidata.esPostulacionAyudante && !otra.esPostulacionAyudante && otra.codigo === candidata.codigo) continue;
+    const ignOtra = !otra.esPostulacionAyudante && (ignorarAyudantias || Boolean(ignSet?.has(otra.codigo)));
     const otraMask = mascaraDeSeccion(otra, ignorarAyudantiaOpcional, ignOtra);
     if ((candMask & otraMask) !== 0n) {
       for (const ev of candidata.bloques) {

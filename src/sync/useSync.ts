@@ -1,16 +1,24 @@
-// Sincronización opcional con una cuenta de Google (Firebase Auth + Firestore).
+// Sincronización opcional con una cuenta institucional de Google @mail.udp.cl (Firebase Auth + Firestore).
 // Solo se activa si defines las variables VITE_FIREBASE_* (ver README). Sin ellas,
 // la app funciona igual guardando todo en el navegador.
-// La copia en la nube va cifrada de extremo a extremo (ver cifrado.ts).
+// La copia en la nube se cifra automáticamente con la cuenta de Google autenticada (ver cifrado.ts).
 import { create } from "zustand";
 import { normalizarEstado, type PlannerState } from "../core/state";
 import { CARRERA_ID, leerTodosLosEstados, useApp } from "../store/app";
 import { confirmar, pedirTexto, toast } from "../store/ui";
-import { ITERACIONES, cifrar, derivarClave, descifrar, esSobre, nuevaSal, type Sobre } from "./cifrado";
+import { ITERACIONES, cifrar, derivarClave, derivarClaveCuenta, descifrar, esSobre, nuevaSal, type Sobre } from "./cifrado";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2";
 const COLECCION = "usuarios";
 const ESPERA_SUBIDA_MS = 1500;
+export const DOMINIO_INSTITUCIONAL = "@mail.udp.cl";
+export const ERROR_DOMINIO = "Solo se permiten cuentas institucionales @mail.udp.cl.";
+
+export function esCorreoInstitucional(correo: string | null | undefined): boolean {
+  if (typeof correo !== "string") return false;
+  const limpio = correo.trim().toLowerCase();
+  return limpio.endsWith(DOMINIO_INSTITUCIONAL) && limpio.length > DOMINIO_INSTITUCIONAL.length;
+}
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -68,7 +76,7 @@ export function estadoSync(s: SyncStore): { texto: string; tono: "ok" | "warn" |
     case "error":
       return { texto: "Error al sincronizar", tono: "warn" };
     case "bloqueado":
-      return { texto: "Cifrado: falta tu contraseña", tono: "warn" };
+      return { texto: "Migración de respaldo pendiente", tono: "warn" };
     default:
       return { texto: "Conectado", tono: "neutro" };
   }
@@ -82,13 +90,29 @@ let temporizador: ReturnType<typeof setTimeout> | null = null;
 let aplicandoNube = false;
 // Nada se sube hasta comparar con la nube: si no, el progreso de otro equipo se pisa.
 let reconciliado = false;
+let pendienteMigrar = false;
 let enCurso: Promise<void> | null = null;
 let subidaEnCurso: Promise<boolean> | null = null;
 let repetirSubida = false;
-// Clave de cifrado de la cuenta. Se recuerda en IndexedDB como CryptoKey no extraíble:
-// no hay que escribir la contraseña en cada visita y sus bytes nunca quedan legibles.
-let llave: { clave: CryptoKey; sal: string; iter: number } | null = null;
+let rechazadoReciente: string | null = null;
+
+interface Llave {
+  v?: 2 | 3;
+  clave: CryptoKey;
+  sal: string;
+  iter: number;
+}
+
+// Clave de cifrado derivada de la cuenta de Google. Se recuerda en IndexedDB como CryptoKey no extraíble
+// para evitar re-derivar PBKDF2 en cada visita.
+let llave: Llave | null = null;
 const CANCELADO = Symbol("cancelado");
+
+function crearProveedorGoogle(m: any) {
+  const provider = new m.GoogleAuthProvider();
+  provider.setCustomParameters({ hd: "mail.udp.cl", prompt: "select_account" });
+  return provider;
+}
 
 function almacen<T>(modo: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T | undefined> {
   return new Promise((ok) => {
@@ -103,7 +127,6 @@ function almacen<T>(modo: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequ
           const r = fn(tx.objectStore("claves"));
           let resultado: T | undefined;
           r.onsuccess = () => { resultado = r.result as T; };
-          // Un request exitoso aún puede abortarse: la clave se recuerda al confirmar la transacción.
           tx.oncomplete = () => (ok(resultado), bd.close());
           tx.onabort = tx.onerror = () => (ok(undefined), bd.close());
         } catch {
@@ -112,12 +135,12 @@ function almacen<T>(modo: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequ
         }
       };
     } catch {
-      ok(undefined); // sin IndexedDB (modo privado): la contraseña se pide en cada visita
+      ok(undefined);
     }
   });
 }
 
-async function recordar(u: Usuario, l: NonNullable<typeof llave>) {
+async function recordar(u: Usuario, l: Llave) {
   if (useSync.getState().usuario?.uid !== u.uid) return;
   llave = l;
   await almacen("readwrite", (s) => s.put(l, u.uid));
@@ -129,28 +152,32 @@ async function olvidarClave() {
   if (u) await almacen("readwrite", (s) => s.delete(u.uid));
 }
 
-async function crearContrasena(u: Usuario, intro: string): Promise<boolean> {
-  const c = await pedirTexto({
-    titulo: "Crea tu contraseña de cifrado",
-    mensaje: `${intro}\n\nNo se puede recuperar: si la olvidas, se pierde la copia en la nube (no lo guardado en cada dispositivo).`,
-    aceptar: "Continuar",
-    campo: {
-      etiqueta: "Contraseña (mínimo 12 caracteres)",
-      tipo: "password",
-      autoComplete: "new-password",
-      validar: (v) => (v.length < 12 ? "Usa al menos 12 caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar." : null),
-    },
-  });
-  if (c === null || useSync.getState().usuario?.uid !== u.uid) return false;
-  const repetida = await pedirTexto({
-    titulo: "Repite tu contraseña",
-    aceptar: "Cifrar",
-    campo: { etiqueta: "Contraseña de cifrado", tipo: "password", autoComplete: "new-password", validar: (v) => (v === c ? null : "No coincide con la anterior.") },
-  });
-  if (repetida === null) return false;
+async function crearClaveCuenta(u: Usuario): Promise<boolean> {
   const sal = nuevaSal();
-  await recordar(u, { clave: await derivarClave(c, sal), sal, iter: ITERACIONES });
+  const clave = await derivarClaveCuenta(u.uid, u.correo, sal, ITERACIONES);
+  if (useSync.getState().usuario?.uid !== u.uid) return false;
+  await recordar(u, { v: 3, clave, sal, iter: ITERACIONES });
   return useSync.getState().usuario?.uid === u.uid;
+}
+
+async function rechazarCuentaNoInstitucional(auth: any, m: any, uid?: string) {
+  reconciliado = false;
+  pendienteMigrar = false;
+  await olvidarClave();
+  useSync.setState({ usuario: null, estado: "local", conflicto: null });
+  try {
+    await m.signOut(auth);
+  } catch {
+    /* ignorar si ya se cerró */
+  }
+  const clave = uid ?? "__no_udp__";
+  if (rechazadoReciente !== clave) {
+    rechazadoReciente = clave;
+    toast(ERROR_DOMINIO, "error");
+    setTimeout(() => {
+      if (rechazadoReciente === clave) rechazadoReciente = null;
+    }, 1000);
+  }
 }
 
 function nubeDesde(d: unknown): Nube {
@@ -163,40 +190,89 @@ function nubeDesde(d: unknown): Nube {
   };
 }
 
-/** Consigue la clave (la recordada o pidiendo la contraseña) y descifra la nube. */
-async function abrirSobre(u: Usuario, sobre: Sobre | null): Promise<Nube | null | typeof CANCELADO> {
-  const recordada = llave ?? (await almacen<NonNullable<typeof llave>>("readonly", (s) => s.get(u.uid))) ?? null;
+type ResultadoSobre = { nube: Nube | null; migrar: boolean } | typeof CANCELADO;
+
+/** Migra una copia antigua v2 (con contraseña manual) al cifrado automático v3 con Google. */
+async function migrarSobreV2(u: Usuario, sobre: Sobre): Promise<ResultadoSobre> {
+  const usarContrasena = await confirmar({
+    titulo: "Actualizar cifrado de tu respaldo",
+    mensaje:
+      "Tu copia en la nube usa una contraseña anterior. Ahora el respaldo se cifra automáticamente con tu cuenta de Google @mail.udp.cl.\n\nPuedes ingresar tu contraseña anterior una sola vez para migrarla, o reemplazar la copia en la nube con los datos de este dispositivo.",
+    aceptar: "Ingresar contraseña",
+    cancelar: "Reemplazar nube",
+  });
   if (useSync.getState().usuario?.uid !== u.uid) return CANCELADO;
-  llave = recordada;
-  if (!sobre) {
-    if (llave) return null;
-    return (await crearContrasena(u, "Tu progreso se cifra en este dispositivo antes de subirlo: nadie más puede leerlo, ni quien administra la app.")) ? null : CANCELADO;
+
+  if (!usarContrasena) {
+    const confirmarReemplazo = await confirmar({
+      titulo: "Reemplazar copia en la nube",
+      mensaje:
+        "Se reemplazará la copia anterior en la nube por el progreso de este dispositivo, cifrado automáticamente con tu cuenta @mail.udp.cl. Lo que estaba solo en la nube se perderá.",
+      aceptar: "Reemplazar",
+      peligro: true,
+    });
+    if (!confirmarReemplazo || useSync.getState().usuario?.uid !== u.uid) return CANCELADO;
+    return (await crearClaveCuenta(u)) ? { nube: null, migrar: false } : CANCELADO;
   }
-  if (llave?.sal === sobre.sal) {
-    try {
-      return nubeDesde(await descifrar(llave.clave, u.uid, sobre));
-    } catch {
-      /* la contraseña cambió en otro dispositivo: se pide de nuevo */
-    }
-  }
+
   let error = "";
   for (;;) {
     const c = await pedirTexto({
-      titulo: "Desbloquea tu progreso",
-      mensaje: `${error}Tu copia en la nube está cifrada. Escribe tu contraseña de cifrado.\n¿La olvidaste? Cancela y usa «Olvidé mi contraseña» en Mi cuenta.`,
-      aceptar: "Desbloquear",
-      campo: { etiqueta: "Contraseña de cifrado", tipo: "password", autoComplete: "current-password" },
+      titulo: "Migrar respaldo anterior",
+      mensaje: `${error}Ingresa tu contraseña anterior una sola vez. Luego tus datos quedarán cifrados automáticamente con tu cuenta @mail.udp.cl.`,
+      aceptar: "Migrar",
+      campo: { etiqueta: "Contraseña anterior", tipo: "password", autoComplete: "current-password" },
     });
     if (c === null || useSync.getState().usuario?.uid !== u.uid) return CANCELADO;
-    const clave = await derivarClave(c, sobre.sal, sobre.iter);
+    const claveVieja = await derivarClave(c, sobre.sal, sobre.iter);
     try {
-      const nube = nubeDesde(await descifrar(clave, u.uid, sobre));
-      await recordar(u, { clave, sal: sobre.sal, iter: sobre.iter });
-      return nube;
+      const nube = nubeDesde(await descifrar(claveVieja, u.uid, sobre));
+      if (!(await crearClaveCuenta(u))) return CANCELADO;
+      return { nube, migrar: true };
     } catch {
       error = "Contraseña incorrecta.\n\n";
     }
   }
+}
+
+/** Deriva o recupera la clave de la cuenta de Google y descifra la copia en la nube. */
+async function abrirSobre(u: Usuario, sobre: Sobre | null): Promise<ResultadoSobre> {
+  const recordada = llave ?? (await almacen<Llave>("readonly", (s) => s.get(u.uid))) ?? null;
+  if (useSync.getState().usuario?.uid !== u.uid) return CANCELADO;
+  llave = recordada;
+
+  if (!sobre) {
+    if (llave?.v === 3) return { nube: null, migrar: false };
+    return (await crearClaveCuenta(u)) ? { nube: null, migrar: false } : CANCELADO;
+  }
+
+  if (sobre.v === 3) {
+    if (llave?.v === 3 && llave.sal === sobre.sal && llave.iter === sobre.iter) {
+      try {
+        return { nube: nubeDesde(await descifrar(llave.clave, u.uid, sobre)), migrar: false };
+      } catch {
+        /* se vuelve a derivar desde la cuenta */
+      }
+    }
+    const clave = await derivarClaveCuenta(u.uid, u.correo, sobre.sal, sobre.iter);
+    if (useSync.getState().usuario?.uid !== u.uid) return CANCELADO;
+    const nube = nubeDesde(await descifrar(clave, u.uid, sobre));
+    await recordar(u, { v: 3, clave, sal: sobre.sal, iter: sobre.iter });
+    return { nube, migrar: false };
+  }
+
+  // Sobre legado v2 (contraseña manual): primero intenta descifrar con clave recordada en este dispositivo.
+  if (llave?.sal === sobre.sal) {
+    try {
+      const nube = nubeDesde(await descifrar(llave.clave, u.uid, sobre));
+      if (!(await crearClaveCuenta(u))) return CANCELADO;
+      return { nube, migrar: true };
+    } catch {
+      /* falla automática: ofrece migración única */
+    }
+  }
+
+  return migrarSobreV2(u, sobre);
 }
 
 const importar = (ruta: string) => import(/* @vite-ignore */ `${SDK}/${ruta}`);
@@ -253,7 +329,7 @@ async function subirAhora(): Promise<boolean> {
     const { db, m } = await cargarFirebase();
     useSync.setState({ estado: "sincronizando" });
     const ahora = Date.now();
-    const sobre = await cifrar(clave.clave, clave.sal, clave.iter, u.uid, { estados, carreraActual: CARRERA_ID, actualizado: ahora });
+    const sobre = await cifrar(clave.clave, clave.sal, clave.iter, u.uid, { estados, carreraActual: CARRERA_ID, actualizado: ahora }, 3);
     if (useSync.getState().usuario?.uid !== u.uid || llave !== clave || !reconciliado) return false;
     await m.setDoc(m.doc(db, COLECCION, u.uid), sobre);
     if (useSync.getState().usuario?.uid === u.uid) useSync.setState({ estado: "sincronizado", ultima: ahora });
@@ -264,16 +340,18 @@ async function subirAhora(): Promise<boolean> {
   }
 }
 
-// Una sola a la vez: si no, el inicio de sesión y el evento "online" pedirían la contraseña dos veces.
+// Una sola a la vez: evita reconciliaciones duplicadas entre inicio de sesión y evento "online".
 const reconciliar = (u: Usuario) => (enCurso ??= reconciliarAhora(u).finally(() => (enCurso = null)));
 
 async function reconciliarAhora(u: Usuario) {
   reconciliado = false;
+  pendienteMigrar = false;
   useSync.setState({ estado: "conectando" });
   try {
-    const nube = await abrirSobre(u, await leerSobre(u.uid));
+    const resultado = await abrirSobre(u, await leerSobre(u.uid));
     if (useSync.getState().usuario?.uid !== u.uid) return;
-    if (nube === CANCELADO) return void useSync.setState({ estado: "bloqueado" });
+    if (resultado === CANCELADO) return void useSync.setState({ estado: "bloqueado" });
+    const { nube, migrar } = resultado;
     const local = leerTodosLosEstados();
     if (!nube || !tieneProgreso(nube.estados)) {
       reconciliado = true;
@@ -285,9 +363,14 @@ async function reconciliarAhora(u: Usuario) {
       aplicandoNube = true;
       useApp.getState().reemplazarTodo(nube.estados);
       aplicandoNube = false;
-      useSync.setState({ estado: "sincronizado", ultima: nube.actualizado });
+      if (migrar) {
+        if (await subir()) toast("Tu respaldo se migró al cifrado automático con tu cuenta @mail.udp.cl.");
+      } else {
+        useSync.setState({ estado: "sincronizado", ultima: nube.actualizado });
+      }
       return;
     }
+    pendienteMigrar = migrar;
     useSync.setState({ conflicto: { nube, local }, estado: "local" });
   } catch {
     if (useSync.getState().usuario?.uid === u.uid) useSync.setState({ estado: navigator.onLine ? "error" : "sin-conexion" });
@@ -297,14 +380,21 @@ async function reconciliarAhora(u: Usuario) {
 export async function resolverConflicto(eleccion: "nube" | "local") {
   const c = useSync.getState().conflicto;
   if (!c) return;
+  const migrar = pendienteMigrar;
+  pendienteMigrar = false;
   useSync.setState({ conflicto: null });
   reconciliado = true;
   if (eleccion === "nube") {
     aplicandoNube = true;
     useApp.getState().reemplazarTodo(c.nube.estados);
     aplicandoNube = false;
-    useSync.setState({ estado: "sincronizado", ultima: c.nube.actualizado });
-    toast("Se cargó el progreso de tu cuenta.");
+    if (migrar) {
+      if (await subir()) toast("Se cargó y migró el progreso de tu cuenta.");
+      else toast("Se cargó el progreso, pero no se pudo completar la migración. Vuelve a sincronizar.", "error");
+    } else {
+      useSync.setState({ estado: "sincronizado", ultima: c.nube.actualizado });
+      toast("Se cargó el progreso de tu cuenta.");
+    }
   } else {
     if (await subir()) toast("Tu cuenta quedó con el progreso de este dispositivo.");
     else toast("No se pudo actualizar tu cuenta. Tu progreso sigue en este dispositivo.", "error");
@@ -320,12 +410,25 @@ export async function iniciarSync() {
     m.onAuthStateChanged(auth, (user: any) => {
       if (!user) {
         reconciliado = false;
+        pendienteMigrar = false;
         // Al cerrar sesión, este dispositivo olvida la clave.
         olvidarClave();
         useSync.setState({ usuario: null, estado: "local", conflicto: null });
         return;
       }
-      const u: Usuario = { uid: user.uid, nombre: user.displayName ?? "Tu cuenta", correo: user.email ?? "", foto: user.photoURL ?? null };
+      if (!esCorreoInstitucional(user.email)) {
+        reconciliado = false;
+        pendienteMigrar = false;
+        useSync.setState({ usuario: null, estado: "local", conflicto: null });
+        void rechazarCuentaNoInstitucional(auth, m, user.uid);
+        return;
+      }
+      const u: Usuario = {
+        uid: user.uid,
+        nombre: user.displayName ?? "Tu cuenta",
+        correo: user.email.trim().toLowerCase(),
+        foto: user.photoURL ?? null,
+      };
       useSync.setState({ usuario: u });
       reconciliar(u);
     });
@@ -347,7 +450,11 @@ export async function entrarConGoogle() {
   if (!syncDisponible) return;
   try {
     const { auth, m } = await cargarFirebase();
-    await m.signInWithPopup(auth, new m.GoogleAuthProvider());
+    const cred = await m.signInWithPopup(auth, crearProveedorGoogle(m));
+    const user = cred?.user;
+    if (user && !esCorreoInstitucional(user.email)) {
+      await rechazarCuentaNoInstitucional(auth, m, user.uid);
+    }
   } catch (e: any) {
     if (e?.code !== "auth/popup-closed-by-user") toast("No se pudo iniciar sesión con Google.", "error");
   }
@@ -357,6 +464,7 @@ export async function cerrarSesion() {
   if (!fb) return;
   if (temporizador) clearTimeout(temporizador);
   reconciliado = false;
+  pendienteMigrar = false;
   await fb.m.signOut(fb.auth);
   toast("Sesión cerrada. Tu progreso sigue en este dispositivo.", "info");
 }
@@ -366,36 +474,15 @@ export function sincronizarAhora() {
   if (u) return reconciliado ? subir() : reconciliar(u);
 }
 
-/** Contraseña nueva: vuelve a cifrar con el progreso de este dispositivo. Sirve también si la olvidaste. */
-export async function cambiarContrasena() {
-  const { usuario: u, estado } = useSync.getState();
-  if (!u) return;
-  const bloqueada = estado === "bloqueado";
-  if (!reconciliado && !bloqueada) return toast("Sincroniza antes de cambiar la contraseña.", "error");
-  if (
-    bloqueada &&
-    !(await confirmar({
-      titulo: "Restablecer el cifrado",
-      mensaje: "Sin tu contraseña no se puede leer la copia en la nube. Se reemplazará por el progreso de este dispositivo, cifrado con una contraseña nueva. Lo que estaba solo en la nube se pierde.",
-      aceptar: "Reemplazar",
-      peligro: true,
-    }))
-  )
-    return;
-  if (!(await crearContrasena(u, "Elige una contraseña nueva. Tus otros dispositivos te la pedirán la próxima vez que sincronicen."))) return;
-  reconciliado = true;
-  if (await subir()) toast("Tu progreso quedó cifrado con la contraseña nueva.");
-  else toast("No se pudo guardar la contraseña nueva en la nube. Vuelve a sincronizar.", "error");
-}
-
 export async function eliminarCuenta() {
   const u = useSync.getState().usuario;
   if (!u || !fb) return;
   const { auth, db, m } = fb;
   try {
     // Firebase exige un inicio de sesión reciente para borrar la cuenta: se pide antes de tocar los datos.
-    await m.reauthenticateWithPopup(auth.currentUser, new m.GoogleAuthProvider());
+    await m.reauthenticateWithPopup(auth.currentUser, crearProveedorGoogle(m));
     reconciliado = false;
+    pendienteMigrar = false;
     await m.deleteDoc(m.doc(db, COLECCION, u.uid));
     await auth.currentUser.delete();
     toast("Se eliminaron tu cuenta y los datos guardados en la nube.");

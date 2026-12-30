@@ -211,6 +211,7 @@ export function Popover({
   onCerrar,
   children,
   ancho = 240,
+  etiqueta = "Opciones",
   className,
 }: {
   ancla: RefObject<HTMLElement | null>;
@@ -218,6 +219,7 @@ export function Popover({
   onCerrar: () => void;
   children: ReactNode;
   ancho?: number;
+  etiqueta?: string;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -274,7 +276,7 @@ export function Popover({
     <div
       ref={ref}
       role="dialog"
-      aria-label="Opciones"
+      aria-label={etiqueta}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && !ancla.current?.contains(e.relatedTarget)) cerrarRef.current(); }}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: ancho, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)", overflowY: "auto" }}
       className={cx("animar-entrada fixed z-[55] rounded-2xl border border-line bg-surface p-1.5 shadow-pop", className)}

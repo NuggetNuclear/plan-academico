@@ -11,9 +11,12 @@ import {
   aplicarPresetGod,
   bloquesEfectivosBloqueados,
   calcularMetricas,
+  detectarTopesAyudantias,
   filtrosPorDefecto,
   generarHorarios,
+  generarHorariosConAyudantias,
   ramoModoAyudante,
+  resolverSeccionesAyudante,
   verificarTopeSeccion,
 } from "./motor";
 import { bloquesEnRango, parsearHorarioTexto, parsearOfertaXML } from "./parser";
@@ -421,6 +424,100 @@ describe("motor de generación sin topes", () => {
     );
     expect(res.horarios.length).toBeGreaterThan(0);
     expect(res.horarios[0].metricas.diasConClases).toBeGreaterThan(0);
+  });
+
+  it("Modo Ayudante multi-sección permite elegir varias secciones del mismo ramo y permite topes con alerta", () => {
+    const mkSec = (
+      codigo: string,
+      paquete: string,
+      seccion: string,
+      bloques: SeccionOferta["bloques"],
+      esPostulacionAyudante = false,
+      bloquesCatedraRef?: SeccionOferta["bloques"],
+    ): SeccionOferta => ({
+      paquete,
+      codigo,
+      nombre: `Ramo ${codigo}`,
+      creditos: esPostulacionAyudante ? 0 : 5,
+      sede: "S-SANTIAGO",
+      seccion,
+      categoria: "Vacantes de Carrera",
+      vacantes: 20,
+      profesor: "PROF TEST",
+      bloques,
+      ...(esPostulacionAyudante ? { esPostulacionAyudante: true } : {}),
+      ...(bloquesCatedraRef ? { bloquesCatedraRef } : {}),
+    });
+
+    // Ramo aprobado con 3 secciones de ayudantía: S1 y S3 elegidas juntas (S1 choca con ramo regular CIT3000 en MI-D)
+    const ramoAprobado = {
+      codigo: "CIT2007",
+      nombre: "BASES DE DATOS",
+      creditos: 6,
+      secciones: [
+        mkSec("CIT2007", "CIT2007_CA01", "Sección 1", [
+          { dia: "LU", bloque: "B", tipo: "catedra", descripcion: "CÁTEDRA 01" },
+          { dia: "MI", bloque: "D", tipo: "ayudantia", descripcion: "AYUDANTÍA 01" },
+        ]),
+        mkSec("CIT2007", "CIT2007_CA02", "Sección 2", [
+          { dia: "MA", bloque: "B", tipo: "catedra", descripcion: "CÁTEDRA 02" },
+          { dia: "JU", bloque: "E", tipo: "ayudantia", descripcion: "AYUDANTÍA 02" },
+        ]),
+        mkSec("CIT2007", "CIT2007_CA03", "Sección 3", [
+          { dia: "MI", bloque: "B", tipo: "catedra", descripcion: "CÁTEDRA 03" },
+          { dia: "MI", bloque: "D", tipo: "ayudantia", descripcion: "AYUDANTÍA 03" },
+        ]),
+      ],
+    };
+
+    const ramoRegular = {
+      codigo: "CIT3000",
+      nombre: "ARQUITECTURA DE SISTEMAS",
+      creditos: 5,
+      secciones: [
+        mkSec("CIT3000", "CIT3000_CA01", "Sección 1", [
+          { dia: "MI", bloque: "D", tipo: "catedra", descripcion: "CÁTEDRA 01" },
+        ]),
+        mkSec("CIT3000", "CIT3000_CA02", "Sección 2", [
+          { dia: "VI", bloque: "C", tipo: "catedra", descripcion: "CÁTEDRA 02" },
+        ]),
+      ],
+    };
+
+    const mapaRamos = new Map([
+      [ramoAprobado.codigo, ramoAprobado],
+      [ramoRegular.codigo, ramoRegular],
+    ]);
+
+    // 1. Multi-sección del mismo ramo aprobado (S1 y S3 de CIT2007)
+    const secsAyud = resolverSeccionesAyudante(mapaRamos, {
+      CIT2007: ["CIT2007_CA01", "CIT2007_CA03"],
+    });
+    expect(secsAyud).toHaveLength(2);
+    expect(secsAyud.map((s) => s.paquete)).toEqual(["CIT2007_CA01", "CIT2007_CA03"]);
+    expect(secsAyud.every((s) => s.esPostulacionAyudante)).toBe(true);
+    expect(secsAyud.every((s) => (s.bloquesCatedraRef?.length ?? 0) > 0)).toBe(true);
+
+    // 2. Detección de topes: CIT2007 S1 choca con CIT3000 en MI-D y también con CIT2007 S3 (ayud.) en MI-D
+    const secRegularChoca = ramoRegular.secciones[0];
+    const topes = detectarTopesAyudantias([secRegularChoca, ...secsAyud]);
+    expect(topes.some((t) => !t.entreAyudantias && t.mensaje === "CIT2007 S1 choca con CIT3000 en MI-D")).toBe(true);
+    expect(topes.some((t) => t.entreAyudantias && t.dia === "MI" && t.bloque === "D")).toBe(true);
+
+    // 3. generarHorariosConAyudantias NO descarta el horario aunque haya topes y prioriza el que tiene menos topes
+    const res = generarHorariosConAyudantias([ramoRegular], secsAyud, filtrosPorDefecto(), 10);
+    expect(res.horarios).toHaveLength(2);
+    // Primero queda CIT3000_CA02 (VI-C, 1 tope entre ayudantías) antes que CIT3000_CA01 (MI-D, 3 topes)
+    expect(res.horarios[0].secciones[0].paquete).toBe("CIT3000_CA02");
+    expect(res.horarios[1].secciones[0].paquete).toBe("CIT3000_CA01");
+    // Ambos incluyen las 2 secciones de ayudantía elegidas
+    expect(res.horarios[0].secciones).toHaveLength(3);
+    expect(res.horarios[1].secciones).toHaveLength(3);
+
+    // 4. Solo secciones de ayudantía (sin ramos regulares), incluso con tope entre ellas, se muestra igual
+    const soloAyudRes = generarHorariosConAyudantias([], secsAyud, filtrosPorDefecto(), 10);
+    expect(soloAyudRes.horarios).toHaveLength(1);
+    expect(soloAyudRes.horarios[0].secciones).toHaveLength(2);
   });
 });
 

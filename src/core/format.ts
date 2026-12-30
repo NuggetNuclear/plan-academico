@@ -1,3 +1,6 @@
+// Locale principal de la app (fechas, formatos y documento HTML).
+export const LOCALE = "es-CL";
+
 // Umbral real de aprobación: en Chile un 3,95 se redondea a 4,0.
 export const NOTA_APROB = 3.95;
 

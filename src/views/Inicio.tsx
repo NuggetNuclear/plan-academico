@@ -50,7 +50,7 @@ import {
 } from "../core/academic";
 import { diasHasta, evaluacionesConFecha, evaluacionesPendientes, hoyISO } from "../core/calendar";
 import { evaluarReglaPractica, fechaEgreso } from "../core/curriculum";
-import { NOTA_APROB, fmtNota, fmtPct, plural } from "../core/format";
+import { LOCALE, NOTA_APROB, fmtNota, fmtPct, plural } from "../core/format";
 import type { Periodo } from "../core/state";
 import { calcularRamo } from "../core/grades";
 import { MALLAS_DISPONIBLES, useApp, useCtx } from "../store/app";
@@ -174,13 +174,13 @@ function Checklist() {
 /** Abre el registro de nota sin salir de Inicio: al guardar, se vuelve aquí con todo actualizado. */
 type AbrirRegistro = (periodo: Periodo, seleccion: SeleccionNota) => void;
 
-const FMT_FECHA = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long" });
+const FMT_FECHA = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 const fechaLocal = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
-const FMT_MES = new Intl.DateTimeFormat("es-CL", { month: "short" });
-const FMT_DIA = new Intl.DateTimeFormat("es-CL", { weekday: "long" });
+const FMT_MES = new Intl.DateTimeFormat(LOCALE, { month: "short" });
+const FMT_DIA = new Intl.DateTimeFormat(LOCALE, { weekday: "long" });
 
 /** Cuadritos del fondo del bloque destacado: [x, y, opacidad], más tenues hacia la izquierda. */
 const MALLA_FONDO: [number, number, number][] = [

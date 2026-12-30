@@ -562,9 +562,9 @@ export function SimularToma({
                     {ramoActual.creditos} cr
                   </span>
                 </div>
-                <h3 className="mt-1 break-words text-[16px] font-extrabold text-fg sm:text-[18px]">
+                <h2 className="mt-1 break-words text-[16px] font-extrabold text-fg sm:text-[18px]">
                   {ramoActual.nombre}
-                </h3>
+                </h2>
                 <p className="mt-0.5 text-[12px] text-fg-2">
                   Elige una sección o marca cuáles están sin cupo en el portal para recalcular al instante.
                 </p>
@@ -774,10 +774,10 @@ export function SimularToma({
             <div className="mt-5 border-t border-line pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-[13px] font-bold text-fg">
+                  <h3 className="text-[13px] font-bold text-fg">
                     Cómo quedaría tu horario con {opcionActiva.sec.seccion} ({opcionActiva.variaciones.length}{" "}
                     {opcionActiva.variaciones.length === 1 ? "variación" : "variaciones"})
-                  </h4>
+                  </h3>
                   <p className="text-[11.5px] text-fg-3">
                     Bloques sólidos resaltados = {ramoActual.codigo}. Bloques atenuados = resto de ramos posibles.
                   </p>
@@ -843,11 +843,11 @@ export function SimularToma({
         <div className="rounded-3xl border border-ok/40 bg-surface p-5 shadow-soft">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="size-6 text-ok" />
+              <CheckCircle2 aria-hidden="true" className="size-6 text-ok" />
               <div>
-                <h3 className="text-[16px] font-extrabold text-fg">
+                <h2 className="text-[16px] font-extrabold text-fg">
                   Toma de ramos simulada completa
-                </h3>
+                </h2>
                 <p className="text-[12.5px] text-fg-2">
                   Inscribiste los {seccionesInscritas.length} ramos sin topes.
                 </p>
@@ -900,6 +900,7 @@ export function SimularToma({
                     <span
                       className="size-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: colorDeRamo(codigosOrden, sec.codigo) }}
+                      aria-hidden="true"
                     />
                     <span className="font-mono font-extrabold text-fg">{sec.codigo}</span>
                     <span className="font-semibold text-fg-2">{sec.seccion}</span>

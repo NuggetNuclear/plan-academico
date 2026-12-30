@@ -3,6 +3,9 @@ import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { aprobadosSet, type Ctx } from "../core/academic";
 import { construirCurriculum } from "../core/curriculum";
+import { buscarElectivoEIT, clasificarElectivoEIT, ELECTIVOS_EIT, inferirAreaElectivo } from "../core/electivosEIT";
+import { analizarRamoEnMalla } from "../core/horarios/malla";
+import type { OfertaAcademica, RamoOferta } from "../core/horarios/types";
 import { estadoInicial, nuevoUid, normalizarEstado, type PlannerState } from "../core/state";
 import type { MallaDef } from "../core/types";
 import { sincronizar } from "../store/mutaciones";
@@ -10,10 +13,13 @@ import { parsearAvance, romanoANumero } from "./avance";
 import { lineasDesdeItems } from "./pdf";
 import { aplicarPlan, construirPlanAvance, construirPlanTrabajo, previsualizar, semestreSugerido } from "./plan";
 import { leerTrabajoAcademico, registrosDesdeFilas, type RegistroTrabajo } from "./trabajo";
-import { ErrorImportacion, esPlanInformatica, tituloCaso } from "./udp";
+import { ErrorImportacion, esPlanInformatica, grupoLibre, tituloCaso } from "./udp";
 
 const inf = JSON.parse(readFileSync("public/carreras/inf.json", "utf8")) as MallaDef;
 const cur = construirCurriculum(inf);
+const infNueva = JSON.parse(readFileSync("public/carreras/inf-nueva.json", "utf8")) as MallaDef;
+const curNueva = construirCurriculum(infNueva);
+const ofertaEit = JSON.parse(readFileSync("public/oferta/eit.json", "utf8")) as OfertaAcademica;
 
 let fila = 1;
 const reg = (r: Partial<RegistroTrabajo> & Pick<RegistroTrabajo, "codigo">): RegistroTrabajo => ({
@@ -349,5 +355,186 @@ describe("utilidades", () => {
   it("deja legibles los nombres en mayúsculas", () => {
     expect(tituloCaso("B-LEARNING GUERRA FRÍA Y SOCIEDAD ACTUAL")).toBe("B-Learning Guerra Fría y Sociedad Actual");
     expect(tituloCaso("AI LANDSCAPES: CULTURE, POWER AND SOCIETY")).toBe("AI Landscapes: Culture, Power and Society");
+  });
+});
+
+describe("Electivos EIT históricos y análisis en malla", () => {
+  const ramoOferta = (codigo: string, nombre: string, creditos = 6): RamoOferta => ({
+    codigo,
+    nombre,
+    creditos,
+    secciones: [],
+  });
+
+  it("registra todos los electivos presentes en public/oferta/eit.json con su área correcta", () => {
+    const electivosOferta = ofertaEit.ramos.filter((r) => /^CIT3[34]\d{2}$/.test(r.codigo));
+    expect(electivosOferta.length).toBeGreaterThanOrEqual(12);
+    for (const r of electivosOferta) {
+      const def = buscarElectivoEIT(r.codigo);
+      expect(def, `Falta registrar ${r.codigo} (${r.nombre})`).toBeDefined();
+      expect(def?.area).toBe(r.codigo.startsWith("CIT33") ? "ELEC-INF" : "ELEC-TEL");
+    }
+    expect(ELECTIVOS_EIT.length).toBeGreaterThan(electivosOferta.length);
+  });
+
+  it("clasifica electivos históricos CIT33xx/34xx/37xx/38xx, CIT3xxx/4xxx variables, MCI y por tipo/palabras clave", () => {
+    expect(grupoLibre("CIT3304")).toBe("ELEC-INF");
+    expect(grupoLibre("CIT-3499")).toBe("ELEC-TEL");
+    expect(grupoLibre("CIT3715")).toBe("ELEC-INF");
+    expect(grupoLibre("CIT3820")).toBe("ELEC-TEL");
+    expect(grupoLibre("CIT3512", "", "Tópicos Avanzados en Machine Learning")).toBe("ELEC-INF");
+    expect(grupoLibre("CIT3180", "", "Comunicaciones Satelitales y Antenas")).toBe("ELEC-TEL");
+    expect(grupoLibre("CIT4120", "", "Seminario de Investigación Aplicada")).toBe("ELEC");
+    expect(grupoLibre("MCI5101", "", "Aprendizaje Profundo")).toBe("ELEC-INF");
+    expect(grupoLibre("MCI5204", "", "Redes Ópticas de Alta Capacidad")).toBe("ELEC-TEL");
+    expect(grupoLibre("MCI5000")).toBe("ELEC");
+    expect(grupoLibre("EIT9001", "Profundización")).toBe("ELEC");
+    expect(grupoLibre("EIT9002", "Optativo Telecomunicaciones")).toBe("ELEC-TEL");
+    expect(grupoLibre("EIT9003", "Electivo Informática")).toBe("ELEC-INF");
+    expect(inferirAreaElectivo("Procesamiento Digital de Señales")).toBe("ELEC-TEL");
+    expect(inferirAreaElectivo("Computación en la Nube y DevOps")).toBe("ELEC-INF");
+    expect(inferirAreaElectivo("Tópicos Especiales I")).toBeNull();
+  });
+
+  it("nunca clasifica ramos obligatorios, prácticas ni vías de titulación como electivos", () => {
+    const obligatorios = [
+      "CIT3000",
+      "CIT3100",
+      "CIT3202",
+      "CIT3203",
+      "CIT3600",
+      "CIT3610",
+      "CIT3620",
+      "CIT3621",
+      "CIT4000",
+      "CIT4001",
+      "CIT4002",
+      "CIT4011",
+      "CIT4012",
+      "CIT4013",
+      "CIT4014",
+      "CIT4300",
+      "CIT4301",
+    ];
+    for (const cod of obligatorios) {
+      expect(grupoLibre(cod), `${cod} no debe ser electivo`).toBeNull();
+    }
+    expect(clasificarElectivoEIT("PRI0001", { nombre: "Práctica Electiva Interdisciplinaria" })).toBeNull();
+  });
+
+  it("importa electivos históricos (CIT33xx, CIT34xx, CIT35xx, MCI y Profundización) preservando siglaReal y nombreReal", () => {
+    const plan = construirPlanTrabajo(cur, [
+      aprobado("CIT3304", 2022, "2", 5.8, { nombre: "MINERÍA DE DATOS HISTÓRICA", tipo: "" }),
+      aprobado("CIT3408", 2023, "1", 6.1, { nombre: "REDES DE SENSORES", tipo: "" }),
+      aprobado("CIT3510", 2023, "2", 5.5, { nombre: "TÓPICOS AVANZADOS I", tipo: "Profundización" }),
+      aprobado("MCI5102", 2024, "1", 6.4, { nombre: "SEMINARIO DE MAGÍSTER", tipo: "" }),
+      aprobado("CIT3000", 2024, "1", 5.2, { nombre: "ARQUITECTURA DE SOFTWARE", tipo: "Obligatorio" }),
+    ]);
+
+    expect(plan.noReconocidos).toEqual([]);
+    const st = aplicar(plan);
+    const entradas = st.periodos.flatMap((p) => p.ramos);
+
+    const infHist = entradas.find((e) => e.siglaReal === "CIT3304");
+    const telHist = entradas.find((e) => e.siglaReal === "CIT3408");
+    const topico = entradas.find((e) => e.siglaReal === "CIT3510");
+    const mci = entradas.find((e) => e.siglaReal === "MCI5102");
+    const obligatorio = entradas.find((e) => e.id === "CIT-3000");
+
+    expect(infHist).toMatchObject({ id: "CIT-33XX", siglaReal: "CIT3304", nombreReal: "Minería de Datos Histórica" });
+    expect(telHist).toMatchObject({ id: "CIT-34XX", siglaReal: "CIT3408", nombreReal: "Redes de Sensores" });
+    expect(topico?.id).toMatch(/^CIT-3[34]X[YZ]$/);
+    expect(topico?.nombreReal).toBe("Tópicos Avanzados I");
+    expect(mci?.id).toMatch(/^CIT-3[34]X[YZ]$/);
+    expect(mci?.id).not.toBe(topico?.id);
+    expect(mci?.nombreReal).toBe("Seminario de Magíster");
+    // Ramo obligatorio CIT3000 conserva su casilla fija y no se trata como electivo
+    expect(obligatorio?.siglaReal).toBeUndefined();
+    expect(st.alias["CIT-3000"]).toBeUndefined();
+    expect(st.alias["CIT-33XX"]).toEqual({ sigla: "CIT3304", nombre: "Minería de Datos Histórica" });
+    expect(st.alias["CIT-34XX"]).toEqual({ sigla: "CIT3408", nombre: "Redes de Sensores" });
+  });
+
+  it("parsea e importa electivos históricos desde PDF de Avance curricular con códigos con o sin guión", () => {
+    const avance = parsearAvance([
+      "IX Semestre",
+      "CITOPTINF1 ELECTIVO PROFESIONAL APROBADO",
+      "CIT-3311 - APRENDIZAJE AUTOMÁTICO",
+      "CITOPTTEL1 ELECTIVO PROFESIONAL APROBADO",
+      "MCI-5201 - REDES ÓPTICAS DE PRÓXIMA GENERACIÓN",
+    ]);
+    expect(avance.ramos[0].real).toEqual({ codigo: "CIT3311", nombre: "APRENDIZAJE AUTOMÁTICO" });
+    expect(avance.ramos[1].real).toEqual({ codigo: "MCI5201", nombre: "REDES ÓPTICAS DE PRÓXIMA GENERACIÓN" });
+
+    const plan = construirPlanAvance(cur, avance);
+    expect(plan.noReconocidos).toEqual([]);
+    expect(plan.aprobadosRapidos).toEqual(["CIT-33XX", "CIT-34XX"]);
+    expect(plan.alias["CIT-33XX"]).toEqual({ sigla: "CIT3311", nombre: "Aprendizaje Automático" });
+    expect(plan.alias["CIT-34XX"]).toEqual({ sigla: "MCI5201", nombre: "Redes Ópticas de Próxima Generación" });
+  });
+
+  it("analizarRamoEnMalla reconoce electivos actuales, históricos, MCI, genéricos y malla 2026", () => {
+    const st = estadoInicial();
+    st.marcas["CIT-33XX"] = null; // 1 electivo FI ya aprobado (S9)
+    const ctx: Ctx = { cur, st };
+
+    // Electivo FI actual: salta a la siguiente casilla libre (CIT-33XY, S10)
+    const fiActual = analizarRamoEnMalla(ctx, ramoOferta("CIT3325", "Inteligencia de Negocios"));
+    expect(fiActual).toMatchObject({
+      estado: "electivo",
+      esElectivo: true,
+      areaElectivo: "Informática",
+      mallaId: "CIT-33XY",
+      semestreMalla: 10,
+      etiqueta: "Electivo FI",
+    });
+
+    // Electivo TIC histórico no presente en la oferta 2026-1
+    const ticHist = analizarRamoEnMalla(ctx, ramoOferta("CIT3411", "Comunicaciones Móviles 5G"));
+    expect(ticHist).toMatchObject({
+      estado: "electivo",
+      esElectivo: true,
+      areaElectivo: "Telecomunicaciones",
+      mallaId: "CIT-34XX",
+      semestreMalla: 9,
+      etiqueta: "Electivo TIC",
+    });
+
+    // Curso de articulación MCI clasificado por heurística de nombre
+    const mciInf = analizarRamoEnMalla(ctx, ramoOferta("MCI5103", "Deep Learning y Visión por Computador"));
+    expect(mciInf).toMatchObject({
+      estado: "electivo",
+      esElectivo: true,
+      areaElectivo: "Informática",
+      etiqueta: "Electivo FI",
+    });
+
+    // Código histórico sin señal de área -> electivo genérico ELEC
+    const generico = analizarRamoEnMalla(ctx, ramoOferta("CIT3599", "Tópicos Especiales de Ingeniería"));
+    expect(generico).toMatchObject({
+      estado: "electivo",
+      esElectivo: true,
+      etiqueta: "Electivo",
+    });
+    expect(generico.areaElectivo).toBeUndefined();
+
+    // Obligatorio CIT3000 y práctica interdisciplinaria PRI0001 no son electivos
+    const obligatorio = analizarRamoEnMalla(ctx, ramoOferta("CIT3000", "Arquitectura de Software"));
+    expect(obligatorio.esElectivo).toBeUndefined();
+    expect(obligatorio.mallaId).toBe("CIT-3000");
+
+    const externa = analizarRamoEnMalla(ctx, ramoOferta("PRI0001", "Práctica Electiva Interdisciplinaria"));
+    expect(externa.estado).toBe("externo");
+
+    // Compatibilidad con malla 2026 (inf-nueva.json)
+    const ctxNueva: Ctx = { cur: curNueva, st: estadoInicial() };
+    const fiNueva = analizarRamoEnMalla(ctxNueva, ramoOferta("CIT3710", "Computación en la Nube"));
+    expect(fiNueva).toMatchObject({
+      estado: "electivo",
+      esElectivo: true,
+      areaElectivo: "Informática",
+      mallaId: "CIT-37XX",
+      semestreMalla: 9,
+    });
   });
 });

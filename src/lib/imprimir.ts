@@ -1,3 +1,4 @@
+import { LOCALE } from "../core/format";
 import { toast } from "../store/ui";
 
 export const escaparHTML = (t: string) =>
@@ -22,14 +23,14 @@ const ESTILO = `
 
 /** Abre una ventana lista para imprimir o guardar como PDF. */
 export function abrirImpresion(titulo: string, subtitulo: string, cuerpo: string) {
-  const fecha = new Date().toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" });
+  const fecha = new Date().toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
   const w = window.open("", "_blank");
   if (!w) {
     toast("El navegador bloqueó la ventana. Permite ventanas emergentes para exportar.", "error");
     return;
   }
   w.document.open();
-  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escaparHTML(titulo)}</title><style>${ESTILO}</style></head>
+  w.document.write(`<!doctype html><html lang="${LOCALE}"><head><meta charset="utf-8"><title>${escaparHTML(titulo)}</title><style>${ESTILO}</style></head>
 <body><h1>${escaparHTML(titulo)}</h1><div class="sub">${escaparHTML(subtitulo)} · ${fecha}</div>${cuerpo}
 <footer>Generado con Notas · Planner académico. Documento de orientación, no es un certificado oficial.</footer>
 <script>window.onload = function () { setTimeout(function () { window.print(); }, 150); };<\/script></body></html>`);

@@ -38,7 +38,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
-  document.documentElement.lang = "es";
+  document.documentElement.lang = "es-CL";
   document.title = "Planner académico";
   document.body.innerHTML = "";
   host = document.createElement("div");
@@ -384,6 +384,31 @@ describe("accesibilidad de las vistas", { timeout: 20_000 }, () => {
     // Cambiar a modo Manual y auditar
     const btnManual = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Manual")!;
     await act(async () => btnManual.click());
+    await auditar();
+
+    // Cambiar a modo Simular toma y auditar jerarquía y controles
+    const btnSimular = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Simular toma"),
+    )!;
+    expect(btnSimular).toBeDefined();
+    await act(async () => btnSimular.click());
+    await auditar();
+
+    // Activar Modo Ayudante y auditar
+    const switchAyudante = [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((b) =>
+      b.parentElement?.textContent?.includes("Modo Ayudante"),
+    );
+    if (switchAyudante) {
+      await act(async () => switchAyudante.click());
+      await auditar();
+    }
+
+    // Cambiar a Mi horario actual y auditar
+    const btnActual = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Mi horario actual"),
+    )!;
+    expect(btnActual).toBeDefined();
+    await act(async () => btnActual.click());
     await auditar();
   });
 

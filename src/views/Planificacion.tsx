@@ -1,6 +1,8 @@
 import {
+  ArrowDown,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUp,
   Bookmark,
   BookmarkCheck,
   Briefcase,
@@ -13,6 +15,7 @@ import {
   Flame,
   FlaskConical,
   GraduationCap,
+  GripVertical,
   Minus,
   MoveRight,
   PenLine,
@@ -38,7 +41,7 @@ import {
   type RamoEnCurso,
 } from "../core/academic";
 import { fechaEgreso, nombrePeriodoCalendario, REGLAMENTO_UDP, rutaCritica } from "../core/curriculum";
-import { fmtNota, fmtPct, plural } from "../core/format";
+import { fmtNota, fmtPct, LOCALE, plural } from "../core/format";
 import {
   analizarImpactoCurso,
   creditosSobrecupo,
@@ -85,7 +88,7 @@ const PASOS_PLANIFICACION: PasoTutorial[] = [
   {
     titulo: "Ajusta créditos o mueve ramos",
     descripcion:
-      "En Ritmo normal puedes cambiar tu límite de créditos por semestre y tocar «Cambiar ramos de semestre» para acomodar tu carga.",
+      "En Ritmo normal puedes cambiar tu límite de créditos y arrastrar cualquier ramo a otro semestre o tocarlo para moverlo. También puedes activar «Cambiar ramos de semestre» para ver botones rápidos de -1 y +1 semestre.",
   },
   {
     titulo: "Simula tu semestre actual",
@@ -193,7 +196,7 @@ function SelectorModoPlan({
             disabled={!p}
             onClick={() => onCambiar(t.id)}
             className={cx(
-              "flex flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left transition-all disabled:opacity-45",
+              "flex min-h-11 min-w-0 flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all disabled:opacity-45",
               activo ? cx(t.acento, "shadow-soft ring-1 ring-inset ring-black/5") : "border-line bg-surface hover:bg-surface-2",
             )}
           >
@@ -232,9 +235,9 @@ function SelectorModoPlan({
 }
 
 /** Resumen de todas las palancas y trámites reglamentarios usados en Cram / MEGA CRAM. */
-function ResumenPalancas({ plan }: { plan: Plan }) {
+function ResumenPalancas({ plan, topeActivo }: { plan: Plan; topeActivo: number }) {
   const palancas = plan.palancasUsadas ?? [];
-  if (palancas.length === 0) return null;
+  const esMega = plan.modo === "mega-cram";
 
   const conteos = new Map<TipoPalanca, { etiqueta: string; count: number; tramite: string }>();
   for (const p of palancas) {
@@ -244,38 +247,51 @@ function ResumenPalancas({ plan }: { plan: Plan }) {
   }
 
   return (
-    <details className="card group" open={plan.modo === "mega-cram" || undefined}>
-      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-5 py-3.5 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden">
-        <GraduationCap aria-hidden="true" className="size-4 text-accent" />
-        <span>
-          Trámites y solicitudes requeridas ({palancas.length})
-          <span className="font-normal text-fg-2"> · qué debes solicitar en la EIT / UDP</span>
+    <details className="card group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden sm:px-5">
+        <GraduationCap aria-hidden="true" className="size-4 shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          {palancas.length > 0 ? `Trámites y reglas del modo (${palancas.length})` : "Reglas reglamentarias de este modo"}
+          <span className="font-normal text-fg-2">
+            {esMega
+              ? ` · hasta ${topeActivo} cr/sem con sobrecarga y solicitudes EIT / UDP`
+              : ` · hasta ${topeActivo} cr/sem sin sobrecarga ni levantamientos`}
+          </span>
         </span>
         <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
       </summary>
-      <div className="space-y-2.5 px-5 pb-4">
-        <div className="flex flex-wrap gap-1.5">
-          {[...conteos.entries()].map(([tipo, info]) => (
-            <Insignia key={tipo} tono={tonoPalanca(tipo)} title={info.tramite}>
-              {info.etiqueta}
-              {info.count > 1 && ` ×${info.count}`}
-            </Insignia>
-          ))}
-        </div>
-        <ul className="divide-y divide-line rounded-2xl bg-surface-2/70 px-3.5 text-[12.5px]">
-          {palancas.map((p, idx) => (
-            <li key={`${p.tipo}-${p.semestre}-${p.ramoId ?? idx}`} className="py-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Insignia tono={tonoPalanca(p.tipo)}>{p.etiqueta}</Insignia>
-                <span className="font-bold text-fg">
-                  {p.tipo === "verano-dege" || p.tipo === "verano-practica" ? `Verano ${p.semestre}` : `Semestre ${p.semestre}`}
-                </span>
-              </div>
-              <p className="mt-1 font-medium text-fg">{p.detalle}</p>
-              <p className="mt-0.5 text-[11.5px] text-fg-2">{p.tramite}</p>
-            </li>
-          ))}
-        </ul>
+      <div className="space-y-2.5 px-4 pb-4 sm:px-5">
+        <p className="text-[12.5px] leading-relaxed text-fg-2">
+          {esMega
+            ? `Tope con sobrecarga reglamentaria: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · requiere solicitud a Dirección de Escuela).`
+            : `Tope reglamentario estándar: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · sin sobrecarga ni levantamientos).`}
+        </p>
+        {palancas.length > 0 && (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {[...conteos.entries()].map(([tipo, info]) => (
+                <Insignia key={tipo} tono={tonoPalanca(tipo)} title={info.tramite}>
+                  {info.etiqueta}
+                  {info.count > 1 && ` ×${info.count}`}
+                </Insignia>
+              ))}
+            </div>
+            <ul className="divide-y divide-line rounded-2xl bg-surface-2/70 px-3.5 text-[12.5px]">
+              {palancas.map((p, idx) => (
+                <li key={`${p.tipo}-${p.semestre}-${p.ramoId ?? idx}`} className="py-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Insignia tono={tonoPalanca(p.tipo)}>{p.etiqueta}</Insignia>
+                    <span className="font-bold text-fg">
+                      {p.tipo === "verano-dege" || p.tipo === "verano-practica" ? `Verano ${p.semestre}` : `Semestre ${p.semestre}`}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-medium text-fg">{p.detalle}</p>
+                  <p className="mt-0.5 text-[11.5px] text-fg-2">{p.tramite}</p>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     </details>
   );
@@ -605,11 +621,20 @@ function PanelRamosEnCurso({
   );
 }
 
-/** Un ramo del plan: nombre, créditos, insignias de replanificación/ruta crítica y avisos de práctica. */
+interface InfoArrastreDestino {
+  valido: boolean;
+  motivo: string | null;
+  creditosProyectados: number;
+  maxCreditos: number;
+  esHover: boolean;
+}
+
+/** Un ramo del plan: nombre, créditos, insignias de replanificación/ruta crítica, arrastre y controles de movimiento. */
 function FilaRamo({
   ramo,
   sem,
   plan,
+  editable,
   editando,
   reprobadosOverride,
   replanificadosIds,
@@ -617,11 +642,16 @@ function FilaRamo({
   criticaSet,
   pendientesSet,
   bloqueoGuardado,
+  arrastrandoId,
+  onDragStartRamo,
+  onDragEndRamo,
   onMover,
+  onMoverDirecto,
 }: {
   ramo: Ramo;
   sem: SemestrePlan;
   plan: Plan;
+  editable: boolean;
   editando: boolean;
   reprobadosOverride?: ReadonlySet<string>;
   replanificadosIds: ReadonlySet<string>;
@@ -629,14 +659,18 @@ function FilaRamo({
   criticaSet: ReadonlySet<string>;
   pendientesSet: ReadonlySet<string>;
   bloqueoGuardado?: string[];
+  arrastrandoId: string | null;
+  onDragStartRamo: (ramo: Ramo, origen: number) => void;
+  onDragEndRamo: () => void;
   onMover: (ramo: Ramo, origen: number, el: HTMLElement) => void;
+  onMoverDirecto: (ramoId: string, origen: number, destino: number) => void;
 }) {
   const ctx = useCtx();
   const esIntensivo = plan.modo === "cram" || plan.modo === "mega-cram";
   const deuda = ramo.reglaPractica ? deudaPracticaEnPlan(ctx, plan, sem, ramo, reprobadosOverride) : [];
   const sobrecupo = sem.tipo !== "verano" && (esIntensivo ? !!ramo.reglaPractica : esPracticaSobrecupo(ctx, ramo));
   const palancasRamo = (sem.palancas ?? []).filter((p) => p.ramoId === ramo.id);
-  const movible = editando && sem.tipo === "futuro" && !esIntensivo;
+  const movible = editable && sem.tipo === "futuro" && !esIntensivo;
   const esReplanificado = replanificadosIds.has(ramo.id);
   const fallos = fallosProyectados[ramo.id] ?? 0;
   const intento = fallos + 1;
@@ -644,66 +678,166 @@ function FilaRamo({
   const abre = (ctx.cur.desbloquea[ramo.id] ?? []).filter(
     (h) => pendientesSet.has(h) && !(ctx.st.modoPractica === "quitar" && ctx.cur.map[h]?.reglaPractica),
   );
+  const estaArrastrando = arrastrandoId === ramo.id;
+  const nombre = nombreRamo(ctx, ramo.id);
+
+  // Destinos inmediatos para los botones rápidos -1 sem / +1 sem en modo edición.
+  const prevSem = movible && plan.semestres.some((s) => s.tipo === "futuro" && s.numero === sem.numero - 1) ? sem.numero - 1 : null;
+  const nextSem = movible
+    ? plan.semestres.some((s) => s.tipo === "futuro" && s.numero === sem.numero + 1)
+      ? sem.numero + 1
+      : nuevoSemestreNumero(plan)
+    : null;
+  const puedePrev =
+    editando && prevSem !== null && puedeMoverRamo(ctx, plan, ramo.id, sem.numero, prevSem, reprobadosOverride);
+  const motivoPrev =
+    editando && prevSem !== null && !puedePrev
+      ? motivoBloqueoMovimiento(ctx, plan, ramo.id, sem.numero, prevSem, reprobadosOverride) ?? "No disponible"
+      : undefined;
+  const puedeNext =
+    editando && nextSem !== null && puedeMoverRamo(ctx, plan, ramo.id, sem.numero, nextSem, reprobadosOverride);
+  const motivoNext =
+    editando && nextSem !== null && !puedeNext
+      ? motivoBloqueoMovimiento(ctx, plan, ramo.id, sem.numero, nextSem, reprobadosOverride) ?? "No disponible"
+      : undefined;
+
+  const detallesBloque = (
+    <>
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="flex items-center gap-1.5 text-[14px] leading-snug font-semibold text-fg">
+          {nombre}
+          {ramo.reglaPractica && <Briefcase aria-label="Práctica profesional" className="size-3.5 shrink-0 text-fg-3" />}
+        </span>
+        {palancasRamo.map((p, i) => (
+          <Insignia key={`${p.tipo}-${i}`} tono={tonoPalanca(p.tipo)} title={p.tramite}>
+            {p.etiqueta}
+          </Insignia>
+        ))}
+        {esReplanificado && <Insignia tono="warn">Replanificado</Insignia>}
+        {intento >= 3 ? (
+          <Insignia tono="danger">{intento}.º intento · riesgo causal b</Insignia>
+        ) : intento === 2 ? (
+          <Insignia tono="neutro">2.º intento</Insignia>
+        ) : null}
+        {esCritico && <Insignia tono="acento">Ruta crítica</Insignia>}
+        {bloqueoGuardado && <Insignia tono="danger">Bloqueado</Insignia>}
+      </span>
+      <span className="block text-[12px] text-fg-3">
+        {ramo.creditos} créditos
+        {abre.length > 0 && (
+          <span>
+            {" · "}abre {abre.length === 1 ? nombreRamo(ctx, abre[0]) : `${abre.length} ramos`}
+          </span>
+        )}
+        {sobrecupo && <span className="font-semibold text-warn"> · no cuenta en tu máximo (sobrecupo)</span>}
+      </span>
+      {palancasRamo.map((p, i) => (
+        <span
+          key={`det-${p.tipo}-${i}`}
+          className={cx(
+            "block text-[12px] font-medium",
+            p.tipo === "condicional" ? "text-danger" : p.tipo === "titulacion-paralelo" ? "text-accent" : "text-fg-2",
+          )}
+        >
+          {p.detalle}
+        </span>
+      ))}
+      {bloqueoGuardado && bloqueoGuardado.length > 0 && (
+        <span className="block text-[12px] font-semibold text-danger">
+          Falta aprobar antes: {bloqueoGuardado.map((id) => nombreRamo(ctx, id)).join(", ")}.
+        </span>
+      )}
+      {deuda.length > 0 && (
+        <span className="block text-[12px] font-semibold text-warn">
+          Llegas debiendo {deuda.map((id) => nombreRamo(ctx, id)).join(", ")}
+          {sem.tipo === "verano" ? ": apruébalo el semestre siguiente." : ". Si lo repruebas, repruebas la práctica."}
+        </span>
+      )}
+    </>
+  );
 
   return (
-    <li className="flex items-center gap-3 py-2.5">
+    <li
+      draggable={movible}
+      onDragStart={(e) => {
+        if (!movible) return;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", JSON.stringify({ ramoId: ramo.id, origen: sem.numero }));
+        onDragStartRamo(ramo, sem.numero);
+      }}
+      onDragEnd={() => {
+        if (movible) onDragEndRamo();
+      }}
+      className={cx(
+        "flex flex-wrap items-center gap-2 py-2 transition-opacity sm:flex-nowrap sm:gap-2.5",
+        movible && "cursor-grab active:cursor-grabbing",
+        estaArrastrando && "rounded-xl bg-accent-soft/40 opacity-45",
+      )}
+    >
+      {movible && (
+        <GripVertical
+          aria-hidden="true"
+          className="size-4 shrink-0 text-fg-3/80"
+        />
+      )}
       <span aria-hidden="true" className="h-9 w-1 shrink-0 rounded-full" style={{ background: colorTipo(ctx.cur, ramo.tipo) }} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <p className="flex items-center gap-1.5 text-[14px] leading-snug font-semibold">
-            {nombreRamo(ctx, ramo.id)}
-            {ramo.reglaPractica && <Briefcase aria-label="Práctica profesional" className="size-3.5 shrink-0 text-fg-3" />}
-          </p>
-          {palancasRamo.map((p, i) => (
-            <Insignia key={`${p.tipo}-${i}`} tono={tonoPalanca(p.tipo)} title={p.tramite}>
-              {p.etiqueta}
-            </Insignia>
-          ))}
-          {esReplanificado && <Insignia tono="warn">Replanificado</Insignia>}
-          {intento >= 3 ? (
-            <Insignia tono="danger">{intento}.º intento · riesgo causal b</Insignia>
-          ) : intento === 2 ? (
-            <Insignia tono="neutro">2.º intento</Insignia>
-          ) : null}
-          {esCritico && <Insignia tono="acento">Ruta crítica</Insignia>}
-          {bloqueoGuardado && <Insignia tono="danger">Bloqueado</Insignia>}
-        </div>
-        <p className="text-[12px] text-fg-3">
-          {ramo.creditos} créditos
-          {abre.length > 0 && (
-            <span>
-              {" · "}abre {abre.length === 1 ? nombreRamo(ctx, abre[0]) : `${abre.length} ramos`}
+      {movible ? (
+        <button
+          type="button"
+          onClick={(e) => onMover(ramo, sem.numero, e.currentTarget)}
+          aria-label={`Mover ${nombre} desde semestre ${sem.numero}`}
+          className="group/ramo flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-surface-2/80"
+        >
+          <span className="min-w-0 flex-1">{detallesBloque}</span>
+          {!editando && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[11.5px] font-semibold text-fg-2 transition-colors group-hover/ramo:bg-accent-soft group-hover/ramo:text-accent">
+              <MoveRight aria-hidden="true" className="size-3.5" />
+              <span className="hidden sm:inline">Mover</span>
             </span>
           )}
-          {sobrecupo && <span className="font-semibold text-warn"> · no cuenta en tu máximo (sobrecupo)</span>}
-        </p>
-        {palancasRamo.map((p, i) => (
-          <p
-            key={`det-${p.tipo}-${i}`}
-            className={cx(
-              "text-[12px] font-medium",
-              p.tipo === "condicional" ? "text-danger" : p.tipo === "titulacion-paralelo" ? "text-accent" : "text-fg-2",
-            )}
+        </button>
+      ) : (
+        <div className="min-w-0 flex-1 py-0.5">{detallesBloque}</div>
+      )}
+      {movible && editando && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 pl-6 sm:pl-0">
+          {prevSem !== null && (
+            <button
+              type="button"
+              disabled={!puedePrev}
+              title={puedePrev ? `Adelantar al semestre ${prevSem}` : motivoPrev}
+              aria-label={`Adelantar ${nombre} al semestre ${prevSem}`}
+              onClick={() => onMoverDirecto(ramo.id, sem.numero, prevSem)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[12px] font-bold text-fg transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent disabled:pointer-events-none disabled:opacity-35"
+            >
+              <ArrowUp aria-hidden="true" className="size-3.5" />
+              <span>-1 sem</span>
+            </button>
+          )}
+          {nextSem !== null && (
+            <button
+              type="button"
+              disabled={!puedeNext}
+              title={puedeNext ? `Postergar al semestre ${nextSem}` : motivoNext}
+              aria-label={`Postergar ${nombre} al semestre ${nextSem}`}
+              onClick={() => onMoverDirecto(ramo.id, sem.numero, nextSem)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[12px] font-bold text-fg transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent disabled:pointer-events-none disabled:opacity-35"
+            >
+              <ArrowDown aria-hidden="true" className="size-3.5" />
+              <span>+1 sem</span>
+            </button>
+          )}
+          <Boton
+            tamano="sm"
+            variante="suave"
+            className="min-h-11"
+            icono={<MoveRight className="size-4" />}
+            onClick={(e) => onMover(ramo, sem.numero, e.currentTarget)}
+            aria-label={`Elegir semestre para ${nombre}`}
           >
-            {p.detalle}
-          </p>
-        ))}
-        {bloqueoGuardado && bloqueoGuardado.length > 0 && (
-          <p className="text-[12px] font-semibold text-danger">
-            Falta aprobar antes: {bloqueoGuardado.map((id) => nombreRamo(ctx, id)).join(", ")}.
-          </p>
-        )}
-        {deuda.length > 0 && (
-          <p className="text-[12px] font-semibold text-warn">
-            Llegas debiendo {deuda.map((id) => nombreRamo(ctx, id)).join(", ")}
-            {sem.tipo === "verano" ? ": apruébalo el semestre siguiente." : ". Si lo repruebas, repruebas la práctica."}
-          </p>
-        )}
-      </div>
-      {movible && (
-        <Boton tamano="sm" variante="suave" icono={<MoveRight className="size-4" />} onClick={(e) => onMover(ramo, sem.numero, e.currentTarget)} aria-label={`Mover ${nombreRamo(ctx, ramo.id)} a otro semestre`}>
-          Mover
-        </Boton>
+            Mover
+          </Boton>
+        </div>
       )}
     </li>
   );
@@ -711,6 +845,7 @@ function FilaRamo({
 
 interface ContextoListaRamos {
   plan: Plan;
+  editable: boolean;
   editando: boolean;
   reprobadosOverride?: ReadonlySet<string>;
   replanificadosIds: ReadonlySet<string>;
@@ -718,7 +853,15 @@ interface ContextoListaRamos {
   criticaSet: ReadonlySet<string>;
   pendientesSet: ReadonlySet<string>;
   bloqueadosMap: Map<string, string[]>;
+  arrastrandoId: string | null;
+  onDragStartRamo: (ramo: Ramo, origen: number) => void;
+  onDragEndRamo: () => void;
   onMover: (ramo: Ramo, origen: number, el: HTMLElement) => void;
+  onMoverDirecto: (ramoId: string, origen: number, destino: number) => void;
+  estadoDestino: (numero: number) => InfoArrastreDestino | null;
+  onDragOverSemestre: (e: React.DragEvent, numero: number) => void;
+  onDragLeaveSemestre: (numero: number) => void;
+  onDropSemestre: (e: React.DragEvent, numero: number) => void;
 }
 
 function ListaRamos({ sem, info }: { sem: SemestrePlan; info: ContextoListaRamos }) {
@@ -730,6 +873,7 @@ function ListaRamos({ sem, info }: { sem: SemestrePlan; info: ContextoListaRamos
           ramo={r}
           sem={sem}
           plan={info.plan}
+          editable={info.editable}
           editando={info.editando}
           reprobadosOverride={info.reprobadosOverride}
           replanificadosIds={info.replanificadosIds}
@@ -737,7 +881,11 @@ function ListaRamos({ sem, info }: { sem: SemestrePlan; info: ContextoListaRamos
           criticaSet={info.criticaSet}
           pendientesSet={info.pendientesSet}
           bloqueoGuardado={info.bloqueadosMap.get(`${sem.numero}:${r.id}`)}
+          arrastrandoId={info.arrastrandoId}
+          onDragStartRamo={info.onDragStartRamo}
+          onDragEndRamo={info.onDragEndRamo}
           onMover={info.onMover}
+          onMoverDirecto={info.onMoverDirecto}
         />
       ))}
     </ul>
@@ -762,7 +910,7 @@ function DetalleSemestre({ sem, plan }: { sem: SemestrePlan; plan?: Plan }) {
   );
 }
 
-/** Un semestre de la línea de tiempo: cerrado muestra un adelanto; abierto, todos sus ramos. */
+/** Un semestre de la línea de tiempo: cerrado muestra un adelanto; abierto, todos sus ramos. Acepta drop directo. */
 function SemestreLinea({
   sem,
   info,
@@ -779,17 +927,55 @@ function SemestreLinea({
   const adelanto = nombres.slice(0, 3).join(", ") + (nombres.length > 3 ? ` y ${nombres.length - 3} más` : "");
   const tieneReplanificado = sem.ramos.some((r) => info.replanificadosIds.has(r.id));
   const tieneBloqueo = sem.ramos.some((r) => info.bloqueadosMap.has(`${sem.numero}:${r.id}`));
+  const puedeRecibirDrop = info.editable && sem.tipo === "futuro";
+  const destino = puedeRecibirDrop ? info.estadoDestino(sem.numero) : null;
+
   return (
-    <li className="relative pl-7">
+    <li
+      className="relative pl-7"
+      onDragOver={puedeRecibirDrop ? (e) => info.onDragOverSemestre(e, sem.numero) : undefined}
+      onDragLeave={
+        puedeRecibirDrop
+          ? (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                info.onDragLeaveSemestre(sem.numero);
+              }
+            }
+          : undefined
+      }
+      onDrop={puedeRecibirDrop ? (e) => info.onDropSemestre(e, sem.numero) : undefined}
+    >
       <span
         aria-hidden="true"
         className={cx(
           "absolute top-4 left-0 size-3 rounded-full border-2",
-          tieneBloqueo ? "border-danger bg-danger-soft" : sem.tipo === "overflow" ? "border-warn bg-warn-soft" : sem.tipo === "verano" ? "border-warn bg-surface" : "border-accent bg-surface",
+          destino?.esHover && destino.valido
+            ? "border-accent bg-accent"
+            : tieneBloqueo
+              ? "border-danger bg-danger-soft"
+              : sem.tipo === "overflow"
+                ? "border-warn bg-warn-soft"
+                : sem.tipo === "verano"
+                  ? "border-warn bg-surface"
+                  : "border-accent bg-surface",
         )}
       />
-      <details open={info.editando || abiertoForzado || tieneBloqueo || undefined} className="group rounded-2xl transition-colors open:bg-surface-2">
-        <summary className="flex cursor-pointer list-none items-start gap-3 rounded-2xl px-3 py-2.5 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+      <details
+        open={info.editando || abiertoForzado || tieneBloqueo || undefined}
+        className={cx(
+          "group rounded-2xl border transition-all open:bg-surface-2",
+          destino
+            ? destino.valido
+              ? destino.esHover
+                ? "border-accent bg-accent-soft/55 ring-2 ring-accent/35"
+                : "border-dashed border-accent/60 bg-accent-soft/20"
+              : destino.esHover
+                ? "border-danger/60 bg-danger-soft/45"
+                : "border-dashed border-line opacity-75"
+            : "border-transparent",
+        )}
+      >
+        <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 rounded-2xl px-3 py-2.5 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
           <div className="min-w-0 flex-1">
             <h3 className="flex flex-wrap items-center gap-1.5 text-[14px] font-bold">
               {sem.tipo === "verano" && <Sun aria-hidden="true" className="size-4 text-warn" />}
@@ -805,6 +991,14 @@ function SemestreLinea({
               ))}
               {tieneReplanificado && <Insignia tono="warn">Incluye replanificado</Insignia>}
               {tieneBloqueo && <Insignia tono="danger">Con requisito pendiente</Insignia>}
+              {destino && destino.valido && (
+                <Insignia tono="acento">
+                  {destino.esHover ? "Soltar aquí" : "Disponible"} · {destino.creditosProyectados}/{destino.maxCreditos} cr
+                </Insignia>
+              )}
+              {destino && !destino.valido && (
+                <Insignia tono="danger">{destino.motivo ?? "No disponible"}</Insignia>
+              )}
             </h3>
             <p className="truncate text-[12.5px] text-fg-2 group-open:hidden">{adelanto}</p>
           </div>
@@ -886,6 +1080,8 @@ export function Planificacion() {
   const [editando, setEditando] = useState(false);
   const [expandirTodos, setExpandirTodos] = useState(false);
   const [mover, setMover] = useState<{ ramo: Ramo; origen: number } | null>(null);
+  const [arrastrando, setArrastrando] = useState<{ ramo: Ramo; origen: number } | null>(null);
+  const [destinoHover, setDestinoHover] = useState<number | null>(null);
   const anclaMover = useRef<HTMLElement | null>(null);
 
   const planNormalBase = planes[0] ?? null;
@@ -898,6 +1094,8 @@ export function Planificacion() {
     setModoEstado(m);
     setEditando(false);
     setMover(null);
+    setArrastrando(null);
+    setDestinoHover(null);
   };
 
   const pendientesSet = useMemo(() => idsPendientes(ctx, overrideActivo), [ctx, overrideActivo]);
@@ -922,6 +1120,8 @@ export function Planificacion() {
     setViendoEstado(v);
     setEditando(false);
     setMover(null);
+    setArrastrando(null);
+    setDestinoHover(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const planNormalActivo = viendo === "guardado" ? guardado : planes[viendo];
@@ -933,9 +1133,14 @@ export function Planificacion() {
     setViendoEstado(viendo);
     setEditando(false);
   }, [viendo, viendoEstado]);
-  useEffect(() => setMover(null), [plan]);
+  useEffect(() => {
+    setMover(null);
+    setArrastrando(null);
+    setDestinoHover(null);
+  }, [plan]);
 
   const esGuardado = !esIntensivo && viendo === "guardado";
+  const editable = !esGuardado && !esIntensivo && typeof viendo === "number";
   const topeActivo = plan?.topeCreditos ?? max;
   const setMax = (v: number) => mutar(null, ({ st }) => (st.maxCreditos = Math.max(5, Math.min(ctx.cur.maxCreditosSemestre, v))));
 
@@ -1000,7 +1205,7 @@ export function Planificacion() {
         : `Otra opción · ${plan.etiqueta}`;
 
   const aplicar = (ramoId: string, origen: number, destino: number) => {
-    if (esGuardado || esIntensivo || typeof viendo !== "number") return;
+    if (!editable || typeof viendo !== "number") return;
     if (puedeMoverRamo(ctx, plan, ramoId, origen, destino, overrideActivo)) {
       actualizarPlan(viendo, moverRamo(ctx, plan, ramoId, origen, destino, overrideActivo));
       toast(`${nombreRamo(ctx, ramoId)} pasó al semestre ${destino}`);
@@ -1011,11 +1216,59 @@ export function Planificacion() {
     setMover({ ramo, origen });
   };
 
+  const estadoDestino = (destinoNumero: number): InfoArrastreDestino | null => {
+    if (!arrastrando || arrastrando.origen === destinoNumero) return null;
+    const valido = puedeMoverRamo(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
+    const motivo = valido ? null : motivoBloqueoMovimiento(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
+    const destSem = plan.semestres.find((s) => s.tipo === "futuro" && s.numero === destinoNumero);
+    const cargaExtra = esPracticaSobrecupo(ctx, arrastrando.ramo) ? 0 : arrastrando.ramo.creditos;
+    return {
+      valido,
+      motivo,
+      creditosProyectados: (destSem?.creditos ?? 0) + cargaExtra,
+      maxCreditos: max,
+      esHover: destinoHover === destinoNumero,
+    };
+  };
+
+  const manejarDragOverSemestre = (e: React.DragEvent, destinoNumero: number) => {
+    if (!editable || !arrastrando || arrastrando.origen === destinoNumero) return;
+    e.preventDefault();
+    const valido = puedeMoverRamo(ctx, plan, arrastrando.ramo.id, arrastrando.origen, destinoNumero, overrideActivo);
+    e.dataTransfer.dropEffect = valido ? "move" : "none";
+    if (destinoHover !== destinoNumero) setDestinoHover(destinoNumero);
+  };
+
+  const manejarDragLeaveSemestre = (destinoNumero: number) => {
+    setDestinoHover((prev) => (prev === destinoNumero ? null : prev));
+  };
+
+  const manejarDropSemestre = (e: React.DragEvent, destinoNumero: number) => {
+    e.preventDefault();
+    let payload: { ramoId: string; origen: number } | null = arrastrando
+      ? { ramoId: arrastrando.ramo.id, origen: arrastrando.origen }
+      : null;
+    if (!payload) {
+      try {
+        const raw = e.dataTransfer.getData("text/plain");
+        if (raw) payload = JSON.parse(raw) as { ramoId: string; origen: number };
+      } catch {
+        payload = null;
+      }
+    }
+    setArrastrando(null);
+    setDestinoHover(null);
+    if (payload && payload.origen !== destinoNumero) {
+      aplicar(payload.ramoId, payload.origen, destinoNumero);
+    }
+  };
+
   const semestresFuturosPlan = plan.semestres.filter((s) => s.tipo === "futuro" && s.numero !== mover?.origen);
   const destinos = mover
     ? semestresFuturosPlan.filter((s) => puedeMoverRamo(ctx, plan, mover.ramo.id, mover.origen, s.numero, overrideActivo))
     : [];
-  const numSemNuevo = mover ? nuevoSemestreNumero(plan) : null;
+  const numSemNuevoPlan = nuevoSemestreNumero(plan);
+  const numSemNuevo = mover ? numSemNuevoPlan : null;
   const puedeAbrirSemNuevo =
     !!mover && numSemNuevo !== null && puedeMoverRamo(ctx, plan, mover.ramo.id, mover.origen, numSemNuevo, overrideActivo);
   const bloqueadosAlMover = mover
@@ -1027,6 +1280,7 @@ export function Planificacion() {
 
   const infoLista: ContextoListaRamos = {
     plan,
+    editable,
     editando,
     reprobadosOverride: overrideActivo,
     replanificadosIds: esGuardado ? new Set() : replanificadosIds,
@@ -1034,8 +1288,24 @@ export function Planificacion() {
     criticaSet,
     pendientesSet,
     bloqueadosMap,
+    arrastrandoId: arrastrando?.ramo.id ?? null,
+    onDragStartRamo: (ramo, origen) => {
+      setMover(null);
+      setArrastrando({ ramo, origen });
+    },
+    onDragEndRamo: () => {
+      setArrastrando(null);
+      setDestinoHover(null);
+    },
     onMover: abrirMover,
+    onMoverDirecto: aplicar,
+    estadoDestino,
+    onDragOverSemestre: manejarDragOverSemestre,
+    onDragLeaveSemestre: manejarDragLeaveSemestre,
+    onDropSemestre: manejarDropSemestre,
   };
+  const destinoProximo = editable && proximo?.tipo === "futuro" ? estadoDestino(proximo.numero) : null;
+  const destinoNuevoSem = editable && arrastrando && numSemNuevoPlan !== null ? estadoDestino(numSemNuevoPlan) : null;
 
   // Otras formas de ordenar los ramos, distintas de la que se está mirando.
   const otras: { v: Viendo; titulo: string; detalle: string; fin: number | null; credProm: number; credMax: number }[] = [
@@ -1044,7 +1314,7 @@ export function Planificacion() {
           {
             v: "guardado" as Viendo,
             titulo: `Tu plan guardado${auditoriaGuardado && !auditoriaGuardado.valido ? " (desactualizado)" : ""}`,
-            detalle: `El que guardaste el ${new Date(ctx.st.planFijado!.fecha).toLocaleDateString("es-CL", { day: "numeric", month: "long" })}.`,
+            detalle: `El que guardaste el ${new Date(ctx.st.planFijado!.fecha).toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}.`,
             fin: restantesDe(guardado).ultimo,
             credProm: guardado.creditosPorSemestre,
             credMax: guardado.creditosMaximos,
@@ -1131,23 +1401,16 @@ export function Planificacion() {
           <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px] font-semibold">
             <span id="plan-max">Máximo de créditos por semestre</span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.14] p-1" role="group" aria-labelledby="plan-max">
-              <button type="button" aria-label="Menos créditos" className="grid size-8 place-items-center rounded-full hover:bg-white/20" onClick={() => setMax(max - 1)}>
+              <button type="button" aria-label="Menos créditos" className="grid size-10 place-items-center rounded-full hover:bg-white/20" onClick={() => setMax(max - 1)}>
                 <Minus className="size-4" />
               </button>
               <span aria-live="polite" className="w-8 text-center text-[16px] font-extrabold tabular">{max}</span>
-              <button type="button" aria-label="Más créditos" className="grid size-8 place-items-center rounded-full hover:bg-white/20 disabled:opacity-40" disabled={max >= ctx.cur.maxCreditosSemestre} onClick={() => setMax(max + 1)}>
+              <button type="button" aria-label="Más créditos" className="grid size-10 place-items-center rounded-full hover:bg-white/20 disabled:opacity-40" disabled={max >= ctx.cur.maxCreditosSemestre} onClick={() => setMax(max + 1)}>
                 <Plus className="size-4" />
               </button>
             </span>
             <span className="text-white/70">tope de tu carrera: {ctx.cur.maxCreditosSemestre}</span>
           </div>
-        )}
-        {esIntensivo && (
-          <p className="mt-3 text-[12.5px] font-semibold text-white/85">
-            {modoEstado === "mega-cram"
-              ? `Tope con sobrecarga reglamentaria: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · requiere solicitud a Dirección de Escuela).`
-              : `Tope reglamentario estándar: hasta ${topeActivo} cr/sem (Art. 16 Regl. Pregrado UDP · sin sobrecarga ni levantamientos).`}
-          </p>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!esGuardado &&
@@ -1232,70 +1495,6 @@ export function Planificacion() {
           Algunos ramos no caben con tu máximo de créditos actual. Súbelo o revisa tu malla; los verás al final como «Por definir».
         </Aviso>
       )}
-      {editando && (
-        <Aviso tono="acento" icono={<PenLine />}>
-          Toca <strong>Mover</strong> en un ramo para pasarlo a otro semestre (o abrir uno nuevo al final). Solo se habilitan destinos donde cumple requisitos y cabe en tus créditos.
-        </Aviso>
-      )}
-
-      {mostrarPreguntaCierreVerano && (
-        <Tarjeta className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-fg">
-                <Sun aria-hidden="true" className="size-4 shrink-0 text-warn" />
-                ¿Cuándo terminas la práctica de verano?
-              </p>
-              <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-2">
-                {cierreVerano === "antes_febrero" ? (
-                  <>
-                    Terminar <strong>dentro de febrero</strong> (informe enviado a más tardar el <strong>1 de marzo</strong> y práctica aprobada, sin deuda) habilita <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) en el semestre inmediatamente siguiente.{" "}
-                    <strong>No aplica con Práctica I condicional.</strong>
-                  </>
-                ) : (
-                  <>
-                    Terminar <strong>después de febrero</strong> (sin informe al 1 de marzo) desplaza <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) al semestre posterior.{" "}
-                    <strong>Tampoco se puede tomar con Práctica I condicional.</strong>
-                  </>
-                )}
-              </p>
-              <p className="mt-1 text-[11px] text-fg-3">
-                Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).
-              </p>
-            </div>
-            <div
-              role="group"
-              aria-label="¿Cuándo terminas la práctica de verano?"
-              className="inline-flex max-w-full shrink-0 flex-wrap gap-1 rounded-2xl bg-surface-2 p-1 sm:rounded-full"
-            >
-              <button
-                type="button"
-                aria-pressed={cierreVerano === "antes_febrero"}
-                onClick={() => setCierreVerano("antes_febrero")}
-                className={cx(
-                  "min-h-9 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
-                  cierreVerano === "antes_febrero" ? "bg-accent text-accent-fg shadow-soft" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                Dentro de febrero (informe ≤ 1 mar)
-              </button>
-              <button
-                type="button"
-                aria-pressed={cierreVerano === "febrero_o_despues"}
-                onClick={() => setCierreVerano("febrero_o_despues")}
-                className={cx(
-                  "min-h-9 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
-                  cierreVerano === "febrero_o_despues" ? "bg-warn text-white shadow-soft" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                Después de febrero
-              </button>
-            </div>
-          </div>
-        </Tarjeta>
-      )}
-
-      {esIntensivo && <ResumenPalancas plan={plan} />}
 
       {/* 1.5. Estado en vivo y simulador de los ramos en curso. */}
       <PanelRamosEnCurso
@@ -1312,9 +1511,67 @@ export function Planificacion() {
         onVerSugerido={() => ver(0)}
       />
 
-      {/* 2. Lo que hay que hacer ahora: qué inscribir el próximo semestre. */}
+      {/* 2. Lo que hay que hacer ahora: qué inscribir el próximo semestre (y guía interactiva de movimiento). */}
+      {editable && (
+        <div
+          role={arrastrando ? "status" : undefined}
+          className={cx(
+            "flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12.5px] transition-colors",
+            arrastrando ? "bg-accent text-accent-fg shadow-soft" : editando ? "bg-accent-soft text-fg" : "bg-surface-2/80 text-fg-2",
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2 font-medium">
+            <GripVertical aria-hidden="true" className={cx("size-4 shrink-0", arrastrando ? "text-accent-fg" : "text-accent")} />
+            {arrastrando ? (
+              <span className="font-semibold">
+                Moviendo {nombreRamo(ctx, arrastrando.ramo.id)} (Sem. {arrastrando.origen}) — suelta en un semestre habilitado
+              </span>
+            ) : editando ? (
+              <span>
+                Arrastra un ramo a otro semestre, usa <strong>-1 sem / +1 sem</strong> o toca el ramo para elegir destino.
+              </span>
+            ) : (
+              <span>Arrastra un ramo a otro semestre o tócalo para moverlo.</span>
+            )}
+          </span>
+          {!arrastrando && !editando && (
+            <button
+              type="button"
+              onClick={() => setEditando(true)}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-surface px-3 text-[12px] font-bold text-accent shadow-soft hover:bg-accent-soft"
+            >
+              <PenLine aria-hidden="true" className="size-3.5" /> Edición rápida
+            </button>
+          )}
+        </div>
+      )}
+
       {proximo && (
-        <Tarjeta>
+        <Tarjeta
+          onDragOver={editable && proximo.tipo === "futuro" ? (e) => manejarDragOverSemestre(e, proximo.numero) : undefined}
+          onDragLeave={
+            editable && proximo.tipo === "futuro"
+              ? (e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    manejarDragLeaveSemestre(proximo.numero);
+                  }
+                }
+              : undefined
+          }
+          onDrop={editable && proximo.tipo === "futuro" ? (e) => manejarDropSemestre(e, proximo.numero) : undefined}
+          className={cx(
+            "border transition-all",
+            destinoProximo
+              ? destinoProximo.valido
+                ? destinoProximo.esHover
+                  ? "border-accent bg-accent-soft/45 ring-2 ring-accent/35"
+                  : "border-dashed border-accent/60 bg-accent-soft/15"
+                : destinoProximo.esHover
+                  ? "border-danger/60 bg-danger-soft/35"
+                  : "border-dashed border-line opacity-80"
+              : "border-transparent",
+          )}
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-[12.5px] font-semibold text-fg-2">Tu próximo semestre · {etiquetaSemestre(proximo, verano)}</p>
@@ -1327,6 +1584,14 @@ export function Planificacion() {
                     {p.etiqueta}
                   </Insignia>
                 ))}
+                {destinoProximo && destinoProximo.valido && (
+                  <Insignia tono="acento">
+                    {destinoProximo.esHover ? "Soltar aquí" : "Disponible"} · {destinoProximo.creditosProyectados}/{destinoProximo.maxCreditos} cr
+                  </Insignia>
+                )}
+                {destinoProximo && !destinoProximo.valido && (
+                  <Insignia tono="danger">{destinoProximo.motivo ?? "No disponible"}</Insignia>
+                )}
               </h2>
             </div>
             {proximo.tipo === "futuro" && (
@@ -1359,7 +1624,7 @@ export function Planificacion() {
                 type="button"
                 aria-pressed={expandirTodos}
                 onClick={() => setExpandirTodos((v) => !v)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold text-accent hover:bg-accent-soft"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold text-accent hover:bg-accent-soft"
               >
                 {expandirTodos ? <ChevronsDownUp aria-hidden="true" className="size-3.5" /> : <ChevronsUpDown aria-hidden="true" className="size-3.5" />}
                 {expandirTodos ? "Plegar semestres" : "Ver todos los ramos"}
@@ -1372,6 +1637,97 @@ export function Planificacion() {
             ))}
           </ol>
         </section>
+      )}
+
+      {/* Zona de drop para crear un semestre adicional al arrastrar un ramo. */}
+      {editable && arrastrando && numSemNuevoPlan !== null && destinoNuevoSem && (
+        <div
+          onDragOver={(e) => manejarDragOverSemestre(e, numSemNuevoPlan)}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              manejarDragLeaveSemestre(numSemNuevoPlan);
+            }
+          }}
+          onDrop={(e) => manejarDropSemestre(e, numSemNuevoPlan)}
+          className={cx(
+            "flex min-h-16 flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-3 text-center text-[13px] font-bold transition-all",
+            destinoNuevoSem.valido
+              ? destinoNuevoSem.esHover
+                ? "border-accent bg-accent-soft/60 text-accent ring-2 ring-accent/35"
+                : "border-accent/60 bg-accent-soft/20 text-fg"
+              : "border-line bg-surface-2/60 text-fg-3 opacity-75",
+          )}
+        >
+          <Plus aria-hidden="true" className="size-4 shrink-0" />
+          <span>
+            {destinoNuevoSem.valido
+              ? `Soltar aquí para abrir Semestre ${numSemNuevoPlan} (${destinoNuevoSem.creditosProyectados} cr)`
+              : `No se puede abrir Semestre ${numSemNuevoPlan}: ${destinoNuevoSem.motivo ?? "no disponible"}`}
+          </span>
+        </div>
+      )}
+
+      {esIntensivo && <ResumenPalancas plan={plan} topeActivo={topeActivo} />}
+
+      {mostrarPreguntaCierreVerano && (
+        <details className="card group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-[13.5px] font-bold [&::-webkit-details-marker]:hidden sm:px-5">
+            <Sun aria-hidden="true" className="size-4 shrink-0 text-warn" />
+            <span className="min-w-0 flex-1">
+              Práctica de verano:{" "}
+              <span className="font-normal text-fg-2">
+                {cierreVerano === "antes_febrero" ? "término dentro de febrero (informe ≤ 1 mar)" : "término después de febrero"}
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 px-4 pb-4 sm:px-5">
+            <p className="text-[12.5px] leading-relaxed text-fg-2">
+              {cierreVerano === "antes_febrero" ? (
+                <>
+                  Terminar <strong>dentro de febrero</strong> (informe enviado a más tardar el <strong>1 de marzo</strong> y práctica aprobada, sin deuda) habilita <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) en el semestre inmediatamente siguiente.{" "}
+                  <strong>No aplica con Práctica I condicional.</strong>
+                </>
+              ) : (
+                <>
+                  Terminar <strong>después de febrero</strong> (sin informe al 1 de marzo) desplaza <strong>{nombreRamo(ctx, "CIT-2206")}</strong> (CIT-2206) al semestre posterior.{" "}
+                  <strong>Tampoco se puede tomar con Práctica I condicional.</strong>
+                </>
+              )}
+            </p>
+            <div
+              role="group"
+              aria-label="¿Cuándo terminas la práctica de verano?"
+              className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-surface-2 p-1 sm:rounded-full"
+            >
+              <button
+                type="button"
+                aria-pressed={cierreVerano === "antes_febrero"}
+                onClick={() => setCierreVerano("antes_febrero")}
+                className={cx(
+                  "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                  cierreVerano === "antes_febrero" ? "bg-accent text-accent-fg shadow-soft" : "text-fg-2 hover:text-fg",
+                )}
+              >
+                Dentro de febrero (informe ≤ 1 mar)
+              </button>
+              <button
+                type="button"
+                aria-pressed={cierreVerano === "febrero_o_despues"}
+                onClick={() => setCierreVerano("febrero_o_despues")}
+                className={cx(
+                  "min-h-11 rounded-full px-3.5 text-[12.5px] font-bold transition-colors",
+                  cierreVerano === "febrero_o_despues" ? "bg-warn text-white shadow-soft" : "text-fg-2 hover:text-fg",
+                )}
+              >
+                Después de febrero
+              </button>
+            </div>
+            <p className="text-[11px] text-fg-3">
+              Referencia basada en comunicado Prácticas EIT 2025-2 (confirma las fechas vigentes con la Escuela).
+            </p>
+          </div>
+        </details>
       )}
 
       {editando && plan.intercambios.length > 0 && (
@@ -1467,23 +1823,28 @@ export function Planificacion() {
         El plan respeta requisitos, tu máximo de créditos, tus ramos en curso y las reglas de práctica. No puede garantizar horarios, cupos ni que un ramo se dicte: confírmalo con tu universidad antes de inscribir.
       </p>
 
-      <Popover ancla={anclaMover} abierto={!!mover && editando && !esGuardado} onCerrar={() => setMover(null)} ancho={280}>
-        <p className="px-2.5 py-1 text-[11.5px] font-bold text-fg-3">Mover a…</p>
+      <Popover ancla={anclaMover} abierto={!!mover && editable} onCerrar={() => setMover(null)} ancho={296}>
+        <p className="px-2.5 py-1 text-[11.5px] font-bold text-fg-3">
+          {mover ? `Mover ${nombreRamo(ctx, mover.ramo.id)} a…` : "Mover a…"}
+        </p>
         {destinos.length === 0 && !puedeAbrirSemNuevo && (
           <p className="px-2.5 py-2 text-[12.5px] text-fg-2">No hay otro semestre donde quepa y cumpla requisitos.</p>
         )}
-        {destinos.map((s) => (
-          <OpcionMenu
-            key={s.numero}
-            onClick={() => {
-              aplicar(mover!.ramo.id, mover!.origen, s.numero);
-              setMover(null);
-            }}
-            descripcion={`Hoy tiene ${s.creditos} de ${max} créditos`}
-          >
-            Semestre {s.numero}
-          </OpcionMenu>
-        ))}
+        {destinos.map((s) => {
+          const cargaExtra = mover && esPracticaSobrecupo(ctx, mover.ramo) ? 0 : (mover?.ramo.creditos ?? 0);
+          return (
+            <OpcionMenu
+              key={s.numero}
+              onClick={() => {
+                aplicar(mover!.ramo.id, mover!.origen, s.numero);
+                setMover(null);
+              }}
+              descripcion={`Quedaría en ${s.creditos + cargaExtra} de ${max} créditos`}
+            >
+              Semestre {s.numero}
+            </OpcionMenu>
+          );
+        })}
         {puedeAbrirSemNuevo && numSemNuevo !== null && (
           <OpcionMenu
             icono={<Plus className="size-4" />}

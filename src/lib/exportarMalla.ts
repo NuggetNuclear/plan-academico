@@ -1,6 +1,6 @@
 import { aprobadosSet, calcularPPA, esEximido, estadoRamo, infoAprobacion, nombreRamo, notaRamo, resumenCreditos, siglaRamo, type Ctx, type EstadoRamo } from "../core/academic";
 import { rutaCritica } from "../core/curriculum";
-import { fmtNota, NOTA_APROB } from "../core/format";
+import { fmtNota, LOCALE, NOTA_APROB } from "../core/format";
 import { idsPendientes } from "../core/planner";
 import type { Ramo } from "../core/types";
 import { escaparHTML as esc } from "./imprimir";
@@ -268,7 +268,7 @@ export function construirMallaPDF(ctx: Ctx, o: OpcionesExportar): DatosMalla {
         .map((e) => `<span><i class="bar" style="background:${e.color}"></i>${esc(e.nombre)}</span>`)
         .join("")
     : "";
-  const fecha = new Date().toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" });
+  const fecha = new Date().toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
   const leyenda = `<div class="ley">${sw("aprobado", "Aprobado")}${sw("cursando", "Cursando")}${sw("disponible", "Puedo tomar")}${sw("bloqueado", "Bloqueado")}${
     critica.length ? `<span><i class="sw" style="border-color:#d83a3a;border-width:.5mm;background:#fff"></i>Ruta crítica</span>` : ""
   }${tiposLey ? `<i class="sep"></i>${tiposLey}` : ""}</div>`;
