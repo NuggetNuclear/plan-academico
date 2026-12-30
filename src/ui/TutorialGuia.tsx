@@ -111,9 +111,16 @@ function VistaPreviaPaso({ visual, pasoKey }: { visual: VisualTutorial; pasoKey:
 
   const escala = acercado ? visual.zoom : 1;
   const invEscala = 1 / escala;
+  // Centra el punto objetivo en el recuadro y evita mostrar bordes vacíos (acotado a los límites de la imagen).
+  const centrar = (foco: number) => {
+    const ideal = 50 - visual.zoom * foco;
+    return Math.min(0, Math.max(100 - 100 * visual.zoom, ideal));
+  };
   const estiloZoom = {
-    transformOrigin: `${visual.focoX}% ${visual.focoY}%`,
+    transformOrigin: "0% 0%",
     "--tz-scale": String(visual.zoom),
+    "--tz-x": `${centrar(visual.focoX)}%`,
+    "--tz-y": `${centrar(visual.focoY)}%`,
   } as CSSProperties;
 
   return (

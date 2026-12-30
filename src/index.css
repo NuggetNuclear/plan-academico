@@ -280,10 +280,10 @@ input[type="range"].rango:disabled {
 
 @keyframes tutorial-zoom-in {
   0%, 15% {
-    transform: scale(1);
+    transform: translate(0%, 0%) scale(1);
   }
   100% {
-    transform: scale(var(--tz-scale, 2.2));
+    transform: translate(var(--tz-x, 0%), var(--tz-y, 0%)) scale(var(--tz-scale, 2.2));
   }
 }
 @keyframes tutorial-ripple {
